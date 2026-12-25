@@ -21,9 +21,25 @@ window.Starfall3D = window.Starfall3D || {};
   renderer.toneMappingExposure = 1.12;
 
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0x050916, 0.00072);
+  scene.fog = new THREE.FogExp2(0x050916, 0.00068);
+  // Procedural space reflection map for real-time metallic & visor highlights!
+  scene.environment = Tex.buildEnvMap(renderer);
 
-  const camera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 0.2, 4200);
+  const camera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 0.15, 4200);
+  scene.add(camera);
+
+  // 1st-Person Cockpit & EVA Weapon Viewmodel Rigs (attached to camera!)
+  const cockpitRig = Models.createCockpitRig();
+  camera.add(cockpitRig);
+  const fpRig = Models.createFPRig();
+  camera.add(fpRig.root);
+
+  // Dynamic Muzzle Flash Light (illuminates rocks & armor on every shot!)
+  const muzzleLight = new THREE.PointLight(0x4de1ff, 0, 26);
+  camera.add(muzzleLight);
+  let muzzleLightTimer = 0;
+
+  let swayX = 0, swayY = 0;
   const raycaster = new THREE.Raycaster();
   const centerNDC = new THREE.Vector2(0, 0);
 
@@ -94,7 +110,7 @@ window.Starfall3D = window.Starfall3D || {};
     // Clear previous scene entities if restarting
     if (world) {
       while (scene.children.length > 0) scene.remove(scene.children[0]);
-      scene.add(tetherMesh, anchorOrb, sonarMesh, beaconGroup);
+      scene.add(camera, tetherMesh, anchorOrb, sonarMesh, beaconGroup);
       beaconPool.forEach((b) => beaconGroup.remove(b.group));
       beaconPool.clear();
     }
@@ -114,6 +130,8 @@ window.Starfall3D = window.Starfall3D || {};
     state = {
       world,
       mode: "ship", // "ship" | "eva"
+      cameraMode: "third", // "third" | "first"
+      damageFlash: 0,
       yaw: 0.25,
       pitch: -0.06,
       shipRoll: 0,
@@ -192,6 +210,30 @@ window.Starfall3D = window.Starfall3D || {};
     Object.entries(astroModel.weaponMeshes).forEach(([id, obj]) => {
       obj.mesh.visible = id === activeId;
     });
+    Object.entries(fpRig.weaponMeshes).forEach(([id, obj]) => {
+      obj.mesh.visible = id === activeId;
+    });
+  }
+
+  function syncCameraModeVisibility() {
+    const inShip = state.mode === "ship";
+    const isFP = state.cameraMode === "first";
+    shipModel.group.visible = !(inShip && isFP);
+    astroModel.group.visible = !inShip && !isFP;
+    cockpitRig.visible = running && inShip && isFP;
+    fpRig.root.visible = running && !inShip && isFP;
+  }
+
+  function toggleCameraMode() {
+    state.cameraMode = state.cameraMode === "third" ? "first" : "third";
+    Audio.camToggle();
+    syncCameraModeVisibility();
+    UI.toast(
+      state.cameraMode === "first"
+        ? (state.mode === "ship" ? "Cockpit View (1st Person)" : "Helmet View (1st Person)")
+        : (state.mode === "ship" ? "Chase View (3rd Person)" : "Over-the-Shoulder (3rd Person)"),
+      "cyan"
+    );
   }
 
   function resize() {
@@ -549,8 +591,8 @@ window.Starfall3D = window.Starfall3D || {};
       s.vx *= 0.2; s.vy *= 0.2; s.vz *= 0.2;
       s.thrusting = false; s.boosting = false;
       state.mode = "eva";
-      astroModel.group.visible = true;
       state.grapple.active = false;
+      syncCameraModeVisibility();
       Audio.airlock(true);
       spawnBurst(state.player.x, state.player.y + 1.5, state.player.z, 12, 0xcceeff, 12, 0.45, 0.35);
       UI.toast("EVA Deployed • [P] to ping ship • [Q] Weapon Wheel", "amber");
@@ -558,8 +600,8 @@ window.Starfall3D = window.Starfall3D || {};
       const d = Math.hypot(state.player.x - state.ship.x, state.player.y - state.ship.y, state.player.z - state.ship.z);
       if (d <= 18) {
         state.mode = "ship";
-        astroModel.group.visible = false;
         releaseGrapple();
+        syncCameraModeVisibility();
         state.ship.boost = Math.max(state.ship.boost, 45);
         Audio.airlock(false);
         UI.toast("Boarded VANGUARD-01", "cyan");
@@ -637,6 +679,7 @@ window.Starfall3D = window.Starfall3D || {};
       if (state.fireCd > 0) return;
       state.fireCd = w.fireRate;
       Audio.shipLaser();
+      shipModel.group.updateMatrixWorld(true);
       [shipModel.muzzleLeft, shipModel.muzzleRight].forEach((mz) => {
         const start = new THREE.Vector3();
         mz.getWorldPosition(start);
@@ -658,10 +701,16 @@ window.Starfall3D = window.Starfall3D || {};
     state.shake = Math.max(state.shake, w.recoil * 10);
     UI.pulseRecoil();
 
-    const wObj = astroModel.weaponMeshes[w.id];
+    const wObj = state.cameraMode === "first" ? fpRig.weaponMeshes[w.id] : astroModel.weaponMeshes[w.id];
     const start = new THREE.Vector3();
     wObj.muzzle.getWorldPosition(start);
     const dir = aim.clone().sub(start).normalize();
+
+    // Dynamic 3D muzzle flash light illuminating nearby asteroid surface!
+    muzzleLight.color.setHex(w.projColor);
+    muzzleLight.position.set(0.45, -0.2, -1.6);
+    muzzleLight.intensity = 4.2;
+    muzzleLightTimer = 0.08;
 
     if (w.id === "pulse") {
       Audio.pulse();
@@ -762,6 +811,9 @@ window.Starfall3D = window.Starfall3D || {};
     const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: colorHex }));
     mesh.position.copy(start);
     mesh.lookAt(start.clone().add(vel));
+    // Additive glow halo on every projectile for crisp bloom-like shine!
+    const halo = Models.makeGlow(colorHex, kind === "vortex" ? 4.2 : kind === "nova" ? 3.2 : 1.7, 0.72);
+    mesh.add(halo);
     scene.add(mesh);
     state.projectiles.push({ kind, mesh, vx: vel.x, vy: vel.y, vz: vel.z, damage, armorMult, fromShip, fromPlayer, life, radius, knockback, blastRadius, pullRadius, colorHex });
   }
@@ -886,6 +938,7 @@ window.Starfall3D = window.Starfall3D || {};
     const ent = getActiveEntity();
     ent.shieldDelay = 2.6;
     ent.shieldHit = 1.0;
+    state.damageFlash = 0.72;
     state.shake = Math.max(state.shake, 0.42);
     Audio.playerHurt();
     if (ent.shield > 0) {
@@ -920,6 +973,20 @@ window.Starfall3D = window.Starfall3D || {};
 
     // Gentle living world animations
     world.planetGroup.rotation.y = time * 0.004;
+    world.asteroids.forEach((a) => {
+      if (a.mesh.userData.landmarkSpin) a.mesh.userData.landmarkSpin.rotation.y = time * 0.65;
+    });
+    if (world.dustPts && state) {
+      const o = getActiveEntity();
+      world.dustPts.position.set(Math.round(o.x / 180) * 180, Math.round(o.y / 90) * 90, Math.round(o.z / 180) * 180);
+    }
+    if (muzzleLightTimer > 0) {
+      muzzleLightTimer -= dt;
+      muzzleLight.intensity = Math.max(0, (muzzleLightTimer / 0.08) * 4.2);
+    }
+    if (state && state.damageFlash > 0) {
+      state.damageFlash = Math.max(0, state.damageFlash - dt * 2.2);
+    }
     world.buoys.forEach((b) => {
       b.model.ring.rotation.y = time * 1.4 + b.phase;
       b.model.ring.rotation.x = Math.sin(time * 0.9 + b.phase) * 0.5;
@@ -1041,7 +1108,9 @@ window.Starfall3D = window.Starfall3D || {};
     if (s.shieldDelay > 0) s.shieldDelay -= dt;
     else s.shield = Math.min(s.maxShield, s.shield + 18 * dt);
     if (s.shieldHit > 0) s.shieldHit = Math.max(0, s.shieldHit - 3.5 * dt);
-    shipModel.shieldShell.material.opacity = s.shieldHit * 0.55;
+    shipModel.shieldMat.uniforms.uOpacity.value = s.shieldHit * 0.9;
+    shipModel.shieldMat.uniforms.uTime.value = time;
+    syncCameraModeVisibility();
 
     state.nearAsteroid = world.asteroids.find((a) => Math.hypot(s.x - a.x, s.z - a.z) < a.rx + 28) || null;
     Audio.setThruster(boost ? 0.9 : moving ? 0.42 : 0);
@@ -1189,15 +1258,23 @@ window.Starfall3D = window.Starfall3D || {};
       astroModel.bodyTilt.rotation.x *= 0.8;
     }
 
-    astroModel.jetFlames.forEach((fl) => {
+    astroModel.jetFlames.forEach((fl, idx) => {
       fl.visible = p.jetting;
       if (p.jetting) fl.scale.set(1, 0.9 + Math.random() * 0.7, 1);
+      if (astroModel.jetHalos && astroModel.jetHalos[idx]) astroModel.jetHalos[idx].visible = p.jetting;
     });
+
+    // 1st-person weapon sway, breathing bob & recoil kickback
+    swayX += (0 - swayX) * Math.min(1, 9 * dt);
+    swayY += (0 - swayY) * Math.min(1, 9 * dt);
+    const bob = grounded && movingXZ ? Math.sin(p.runPhase) * 0.025 : Math.sin(time * 2.0) * 0.008;
+    fpRig.gunPivot.position.set(0.46 + swayX, -0.38 + swayY + bob, -0.78 + p.recoilAmt * 0.14);
+    fpRig.gunPivot.rotation.set(p.recoilAmt * 0.16, swayX * 0.8, 0);
 
     // Position 3D grapple cable
     if (state.grapple.active) {
       const wrist = new THREE.Vector3();
-      astroModel.grappleNode.getWorldPosition(wrist);
+      (state.cameraMode === "first" ? fpRig.fpGrappleNode : astroModel.grappleNode).getWorldPosition(wrist);
       const end = new THREE.Vector3(state.grapple.x, state.grapple.y, state.grapple.z);
       const len = wrist.distanceTo(end);
       tetherMesh.visible = true;
@@ -1214,7 +1291,9 @@ window.Starfall3D = window.Starfall3D || {};
     if (p.shieldDelay > 0) p.shieldDelay -= dt;
     else p.shield = Math.min(p.maxShield, p.shield + 16 * dt);
     if (p.shieldHit > 0) p.shieldHit = Math.max(0, p.shieldHit - 3.5 * dt);
-    astroModel.shieldShell.material.opacity = p.shieldHit * 0.55;
+    astroModel.shieldMat.uniforms.uOpacity.value = p.shieldHit * 0.9;
+    astroModel.shieldMat.uniforms.uTime.value = time;
+    syncCameraModeVisibility();
 
     if (mouseLeft && !state.wheelOpen) fireWeapon();
   }
@@ -1447,36 +1526,53 @@ window.Starfall3D = window.Starfall3D || {};
     state.floatTexts = state.floatTexts.filter((f) => { f.y += f.vy * dt; f.life -= dt; return f.life > 0; });
   }
 
-  // ---- True Over-the-Right-Shoulder 3D Camera! ----
+  // ---- Dual 1st-Person & Over-the-Right-Shoulder 3rd-Person Camera! ----
   function updateCamera(dt) {
     const fwd = new THREE.Vector3(-Math.sin(state.yaw) * Math.cos(state.pitch), Math.sin(state.pitch), -Math.cos(state.yaw) * Math.cos(state.pitch)).normalize();
     const right = new THREE.Vector3(Math.cos(state.yaw), 0, -Math.sin(state.yaw)).normalize();
+    const isFP = state.cameraMode === "first";
 
     if (state.mode === "ship") {
       const s = state.ship;
-      vCamTarget.set(s.x, s.y, s.z)
-        .addScaledVector(fwd, -20)
-        .addScaledVector(right, 1.4)
-        .add(vTmp2.set(0, 6.2, 0));
-      vLookAt.set(s.x, s.y, s.z).addScaledVector(fwd, 48);
-      const targetFov = s.boosting ? 76 : 64;
+      if (isFP) {
+        // Cockpit 1st-person view!
+        vCamTarget.set(s.x, s.y + 0.72, s.z).addScaledVector(fwd, 1.35);
+        vLookAt.copy(vCamTarget).addScaledVector(fwd, 50);
+        camera.position.copy(vCamTarget);
+      } else {
+        vCamTarget.set(s.x, s.y, s.z)
+          .addScaledVector(fwd, -20)
+          .addScaledVector(right, 1.4)
+          .add(vTmp2.set(0, 6.2, 0));
+        vLookAt.set(s.x, s.y, s.z).addScaledVector(fwd, 48);
+        camera.position.lerp(vCamTarget, Math.min(1, 12 * dt));
+      }
+      const targetFov = s.boosting ? (isFP ? 84 : 76) : (isFP ? 72 : 64);
       camera.fov += (targetFov - camera.fov) * Math.min(1, 6 * dt);
       camera.updateProjectionMatrix();
     } else {
-      // Classic crisp over-the-RIGHT-shoulder TPS camera!
       const p = state.player;
-      vCamTarget.set(p.x, p.y + 3.05, p.z)
-        .addScaledVector(fwd, -6.9)
-        .addScaledVector(right, 1.75);
-      vLookAt.set(p.x, p.y + 2.55, p.z)
-        .addScaledVector(right, 0.95)
-        .addScaledVector(fwd, 38);
-      const targetFov = state.grapple.active ? 75 : p.jetting ? 69 : 63;
+      if (isFP) {
+        // Crisp 1st-person helmet view with subtle stride bob!
+        const walkBob = p.groundedOn ? Math.sin(p.runPhase * 1.0) * 0.08 * Math.min(1, Math.hypot(p.vx, p.vz) / 16) : 0;
+        vCamTarget.set(p.x, p.y + 2.86 + walkBob, p.z).addScaledVector(fwd, 0.25);
+        vLookAt.copy(vCamTarget).addScaledVector(fwd, 42);
+        camera.position.copy(vCamTarget);
+      } else {
+        // Classic over-the-RIGHT-shoulder TPS camera!
+        vCamTarget.set(p.x, p.y + 3.05, p.z)
+          .addScaledVector(fwd, -6.9)
+          .addScaledVector(right, 1.75);
+        vLookAt.set(p.x, p.y + 2.55, p.z)
+          .addScaledVector(right, 0.95)
+          .addScaledVector(fwd, 38);
+        camera.position.lerp(vCamTarget, Math.min(1, 12 * dt));
+      }
+      const targetFov = state.grapple.active ? 78 : p.jetting ? 72 : (isFP ? 70 : 63);
       camera.fov += (targetFov - camera.fov) * Math.min(1, 7 * dt);
       camera.updateProjectionMatrix();
     }
 
-    camera.position.lerp(vCamTarget, Math.min(1, 12 * dt));
     if (state.shake > 0.01) {
       camera.position.x += (Math.random() - 0.5) * state.shake;
       camera.position.y += (Math.random() - 0.5) * state.shake;
@@ -1532,8 +1628,12 @@ window.Starfall3D = window.Starfall3D || {};
     }
     if (pointerLocked || dragLook) {
       const sens = 0.0024;
-      state.yaw -= (e.movementX || 0) * sens;
-      state.pitch = clamp(state.pitch - (e.movementY || 0) * sens, -1.15, 1.15);
+      const mx = e.movementX || 0;
+      const my = e.movementY || 0;
+      state.yaw -= mx * sens;
+      state.pitch = clamp(state.pitch - my * sens, -1.15, 1.15);
+      swayX = clamp(swayX - mx * 0.0012, -0.055, 0.055);
+      swayY = clamp(swayY + my * 0.0012, -0.045, 0.045);
     }
   });
 
@@ -1574,6 +1674,7 @@ window.Starfall3D = window.Starfall3D || {};
     if (UI.isPingMenuOpen()) return;
 
     if (e.code === "KeyP") { e.preventDefault(); triggerPing(); }
+    else if (e.code === "KeyV") toggleCameraMode();
     else if (e.code === "KeyE") toggleShip();
     else if (e.code === "KeyF") fireGrapple();
     else if (e.code === "KeyQ" || e.code === "Tab") openWeaponWheel();
@@ -1606,10 +1707,12 @@ window.Starfall3D = window.Starfall3D || {};
       Audio.unlock();
       running = true;
       UI.showTitle(false);
+      syncCameraModeVisibility();
       requestLock();
-      UI.toast("Fly ahead to Cairn Outpost • Press E to jump out in EVA!", "cyan");
+      UI.toast("Press V to toggle 1st/3rd person • E to jump out in EVA!", "cyan");
       setTimeout(() => triggerPing(), 350);
     },
+    onToggleCam: toggleCameraMode,
     onPing: triggerPing,
     onTogglePingMenu: (f) => setPingMenuOpen(typeof f === "boolean" ? f : !UI.isPingMenuOpen()),
     onRefreshPingMenu: refreshPingMenu,

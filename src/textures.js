@@ -18,7 +18,7 @@ window.Starfall3D = window.Starfall3D || {};
     return c;
   }
 
-  // Deep space nebula equirectangular skybox texture
+  // Deep space nebula equirectangular skybox texture (higher contrast & richer color bands)
   function skyTexture() {
     if (cache.sky) return cache.sky;
     const c = makeCanvas(2048, 1024);
@@ -26,30 +26,43 @@ window.Starfall3D = window.Starfall3D || {};
     const r = rng(4242);
 
     const bg = g.createLinearGradient(0, 0, 0, 1024);
-    bg.addColorStop(0, "#02050c");
-    bg.addColorStop(0.45, "#060d1f");
-    bg.addColorStop(0.55, "#091026");
-    bg.addColorStop(1, "#02040a");
+    bg.addColorStop(0, "#02040a");
+    bg.addColorStop(0.32, "#040917");
+    bg.addColorStop(0.5, "#0b132b");
+    bg.addColorStop(0.68, "#050b1b");
+    bg.addColorStop(1, "#010308");
     g.fillStyle = bg;
     g.fillRect(0, 0, 2048, 1024);
 
-    // Milky way diagonal dust band
+    // Rich Milky Way dust & ionized gas clouds
     g.save();
     g.translate(1024, 512);
-    g.rotate(-0.26);
-    for (let i = 0; i < 42; i++) {
-      const x = (r() - 0.5) * 2400;
-      const y = (r() - 0.5) * 320;
-      const rad = 140 + r() * 280;
-      const grad = g.createRadialGradient(x, y, 10, x, y, rad);
-      const colors = [
-        "rgba(42, 98, 188, 0.13)",
-        "rgba(128, 62, 178, 0.11)",
-        "rgba(32, 152, 168, 0.10)",
-        "rgba(204, 98, 118, 0.08)",
-        "rgba(255, 198, 128, 0.06)"
-      ];
-      grad.addColorStop(0, colors[Math.floor(r() * colors.length)]);
+    g.rotate(-0.24);
+    const palette = [
+      "rgba(38, 118, 224, 0.16)",
+      "rgba(148, 68, 208, 0.14)",
+      "rgba(24, 178, 198, 0.13)",
+      "rgba(224, 96, 128, 0.10)",
+      "rgba(255, 196, 116, 0.08)"
+    ];
+    for (let i = 0; i < 64; i++) {
+      const x = (r() - 0.5) * 2500;
+      const y = (r() - 0.5) * 380;
+      const rad = 110 + r() * 310;
+      const grad = g.createRadialGradient(x, y, 8, x, y, rad);
+      grad.addColorStop(0, palette[Math.floor(r() * palette.length)]);
+      grad.addColorStop(1, "rgba(0,0,0,0)");
+      g.fillStyle = grad;
+      g.beginPath();
+      g.arc(x, y, rad, 0, Math.PI * 2);
+      g.fill();
+    }
+    for (let i = 0; i < 24; i++) {
+      const x = (r() - 0.5) * 1600;
+      const y = (r() - 0.5) * 120;
+      const rad = 60 + r() * 140;
+      const grad = g.createRadialGradient(x, y, 4, x, y, rad);
+      grad.addColorStop(0, "rgba(215, 232, 255, 0.09)");
       grad.addColorStop(1, "rgba(0,0,0,0)");
       g.fillStyle = grad;
       g.beginPath();
@@ -58,18 +71,20 @@ window.Starfall3D = window.Starfall3D || {};
     }
     g.restore();
 
-    // Rich crisp star clusters
-    for (let i = 0; i < 4200; i++) {
+    // Dense crisp starfield with color temperature variation
+    for (let i = 0; i < 5600; i++) {
       const x = r() * 2048;
       const y = r() * 1024;
-      const sz = r() < 0.9 ? 0.6 + r() * 1.1 : 1.5 + r() * 1.5;
+      const sz = r() < 0.91 ? 0.55 + r() * 1.05 : 1.45 + r() * 1.75;
       const alpha = 0.35 + r() * 0.65;
       g.fillStyle =
-        r() < 0.18
-          ? `rgba(155,212,255,${alpha})`
-          : r() < 0.3
-          ? `rgba(255,222,175,${alpha})`
-          : `rgba(242,247,255,${alpha})`;
+        r() < 0.2
+          ? `rgba(148,212,255,${alpha})`
+          : r() < 0.32
+          ? `rgba(255,222,168,${alpha})`
+          : r() < 0.38
+          ? `rgba(255,178,195,${alpha})`
+          : `rgba(244,248,255,${alpha})`;
       g.beginPath();
       g.arc(x, y, sz, 0, Math.PI * 2);
       g.fill();
@@ -77,11 +92,52 @@ window.Starfall3D = window.Starfall3D || {};
 
     const tex = new THREE.CanvasTexture(c);
     tex.encoding = THREE.sRGBEncoding;
+    tex.mapping = THREE.EquirectangularReflectionMapping;
     cache.sky = tex;
     return tex;
   }
 
-  // PBR Rocky Surface + Bump map for flat asteroid mesas
+  // Space reflection environment map for metallic ship, visor, armor, and weapons!
+  function buildEnvMap(renderer) {
+    if (cache.env) return cache.env;
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    pmrem.compileEquirectangularShader();
+
+    const c = makeCanvas(512, 256);
+    const g = c.getContext("2d");
+    const bg = g.createLinearGradient(0, 0, 0, 256);
+    bg.addColorStop(0, "#1d3866");
+    bg.addColorStop(0.45, "#0f1e38");
+    bg.addColorStop(0.55, "#191c34");
+    bg.addColorStop(1, "#0a0f1d");
+    g.fillStyle = bg;
+    g.fillRect(0, 0, 512, 256);
+
+    const lights = [
+      { x: 110, y: 78, r: 58, col: "rgba(255, 232, 188, 0.95)" },
+      { x: 370, y: 110, r: 66, col: "rgba(88, 200, 255, 0.72)" },
+      { x: 240, y: 40, r: 52, col: "rgba(182, 132, 255, 0.42)" },
+      { x: 60, y: 190, r: 50, col: "rgba(78, 255, 190, 0.25)" }
+    ];
+    lights.forEach((l) => {
+      const gr = g.createRadialGradient(l.x, l.y, 4, l.x, l.y, l.r);
+      gr.addColorStop(0, l.col);
+      gr.addColorStop(1, "rgba(0,0,0,0)");
+      g.fillStyle = gr;
+      g.fillRect(0, 0, 512, 256);
+    });
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    tex.mapping = THREE.EquirectangularReflectionMapping;
+    const envRT = pmrem.fromEquirectangular(tex);
+    tex.dispose();
+    pmrem.dispose();
+    cache.env = envRT.texture;
+    return cache.env;
+  }
+
+  // PBR Rocky Surface + Bump + Roughness map for flat asteroid mesas
   function rockTextures(biomeKey, baseHex, darkHex, accentHex, seed = 101) {
     const key = "rock_" + biomeKey;
     if (cache[key]) return cache[key];
@@ -98,23 +154,27 @@ window.Starfall3D = window.Starfall3D || {};
     bg.fillStyle = "#808080";
     bg.fillRect(0, 0, sz, sz);
 
-    // Broad mottled rock patches
-    for (let i = 0; i < 90; i++) {
+    const rough = makeCanvas(sz, sz);
+    const rg = rough.getContext("2d");
+    rg.fillStyle = "#d8d8d8";
+    rg.fillRect(0, 0, sz, sz);
+
+    for (let i = 0; i < 110; i++) {
       const x = r() * sz;
       const y = r() * sz;
-      const rad = 22 + r() * 78;
-      const gr = dg.createRadialGradient(x, y, 2, x, y, rad);
+      const rad = 20 + r() * 82;
       const isDark = r() < 0.55;
-      gr.addColorStop(0, isDark ? darkHex : "rgba(255,255,255,0.09)");
+      const gr = dg.createRadialGradient(x, y, 2, x, y, rad);
+      gr.addColorStop(0, isDark ? darkHex : "rgba(255,255,255,0.12)");
       gr.addColorStop(1, "rgba(0,0,0,0)");
-      dg.globalAlpha = 0.25 + r() * 0.22;
+      dg.globalAlpha = 0.28 + r() * 0.24;
       dg.fillStyle = gr;
       dg.beginPath();
       dg.arc(x, y, rad, 0, Math.PI * 2);
       dg.fill();
 
       const bgr = bg.createRadialGradient(x, y, 2, x, y, rad);
-      bgr.addColorStop(0, isDark ? "rgba(40,40,40,0.45)" : "rgba(215,215,215,0.4)");
+      bgr.addColorStop(0, isDark ? "rgba(32,32,32,0.52)" : "rgba(225,225,225,0.45)");
       bgr.addColorStop(1, "rgba(128,128,128,0)");
       bg.fillStyle = bgr;
       bg.beginPath();
@@ -123,55 +183,56 @@ window.Starfall3D = window.Starfall3D || {};
     }
     dg.globalAlpha = 1;
 
-    // Fine rocky grit
-    for (let i = 0; i < 2600; i++) {
+    for (let i = 0; i < 3600; i++) {
       const x = r() * sz;
       const y = r() * sz;
-      const s = 1 + r() * 3.2;
-      dg.fillStyle = r() < 0.5 ? "rgba(0,0,0,0.16)" : "rgba(255,255,255,0.08)";
+      const s = 1 + r() * 3.0;
+      dg.fillStyle = r() < 0.5 ? "rgba(0,0,0,0.18)" : "rgba(255,255,255,0.1)";
       dg.fillRect(x, y, s, s);
-      bg.fillStyle = r() < 0.5 ? "rgba(70,70,70,0.3)" : "rgba(195,195,195,0.28)";
+      bg.fillStyle = r() < 0.5 ? "rgba(65,65,65,0.34)" : "rgba(205,205,205,0.32)";
       bg.fillRect(x, y, s, s);
+      if (r() < 0.08) {
+        rg.fillStyle = "#555555";
+        rg.fillRect(x, y, s * 1.4, s * 1.4);
+      }
     }
 
-    // Impact craters with rim lighting
-    for (let i = 0; i < 11; i++) {
+    for (let i = 0; i < 13; i++) {
       const x = r() * sz;
       const y = r() * sz;
-      const rad = 12 + r() * 30;
-      dg.fillStyle = "rgba(0,0,0,0.26)";
+      const rad = 11 + r() * 32;
+      dg.fillStyle = "rgba(0,0,0,0.3)";
       dg.beginPath();
       dg.arc(x, y, rad, 0, Math.PI * 2);
       dg.fill();
-      dg.strokeStyle = "rgba(255,255,255,0.13)";
-      dg.lineWidth = 2.5;
+      dg.strokeStyle = "rgba(255,255,255,0.16)";
+      dg.lineWidth = 2.6;
       dg.beginPath();
-      dg.arc(x, y, rad + 1.5, Math.PI * 0.9, Math.PI * 2.1);
+      dg.arc(x, y, rad + 1.5, Math.PI * 0.85, Math.PI * 2.15);
       dg.stroke();
 
-      bg.fillStyle = "rgba(28,28,28,0.7)";
+      bg.fillStyle = "rgba(22,22,22,0.75)";
       bg.beginPath();
       bg.arc(x, y, rad * 0.9, 0, Math.PI * 2);
       bg.fill();
-      bg.strokeStyle = "rgba(235,235,235,0.65)";
-      bg.lineWidth = 4;
+      bg.strokeStyle = "rgba(240,240,240,0.75)";
+      bg.lineWidth = 4.5;
       bg.beginPath();
-      bg.arc(x, y, rad + 1, 0, Math.PI * 2);
+      bg.arc(x, y, rad + 1.2, 0, Math.PI * 2);
       bg.stroke();
     }
 
-    // Subtle mineral fractures
     dg.strokeStyle = accentHex;
-    dg.globalAlpha = 0.22;
-    dg.lineWidth = 1.6;
-    for (let i = 0; i < 8; i++) {
+    dg.globalAlpha = 0.28;
+    dg.lineWidth = 1.8;
+    for (let i = 0; i < 10; i++) {
       let x = r() * sz;
       let y = r() * sz;
       dg.beginPath();
       dg.moveTo(x, y);
-      for (let k = 0; k < 4; k++) {
-        x += (r() - 0.5) * 80;
-        y += (r() - 0.5) * 80;
+      for (let k = 0; k < 5; k++) {
+        x += (r() - 0.5) * 78;
+        y += (r() - 0.5) * 78;
         dg.lineTo(x, y);
       }
       dg.stroke();
@@ -187,53 +248,49 @@ window.Starfall3D = window.Starfall3D || {};
     bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
     bumpMap.repeat.set(0.055, 0.055);
 
-    cache[key] = { map, bumpMap };
+    const roughnessMap = new THREE.CanvasTexture(rough);
+    roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+    roughnessMap.repeat.set(0.055, 0.055);
+
+    cache[key] = { map, bumpMap, roughnessMap };
     return cache[key];
   }
 
-  // Brushed hull armor panel texture for VANGUARD-01 ship
   function hullTexture() {
     if (cache.hull) return cache.hull;
     const sz = 512;
     const c = makeCanvas(sz, sz);
     const g = c.getContext("2d");
 
-    g.fillStyle = "#cfdced";
+    g.fillStyle = "#d4e0ee";
     g.fillRect(0, 0, sz, sz);
 
-    // Subtle brushed streaks
-    for (let i = 0; i < 160; i++) {
-      g.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.06)" : "rgba(30,50,75,0.06)";
-      g.fillRect(0, (i / 160) * sz, sz, 2);
+    for (let i = 0; i < 200; i++) {
+      g.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.08)" : "rgba(24,44,72,0.06)";
+      g.fillRect(0, (i / 200) * sz, sz, 2);
     }
 
-    // Panel grid seams
-    g.strokeStyle = "rgba(42, 65, 92, 0.55)";
-    g.lineWidth = 3;
+    g.fillStyle = "rgba(38, 62, 92, 0.12)";
+    g.fillRect(16, 16, 96, 96);
+    g.fillRect(272, 144, 110, 88);
+    g.fillRect(144, 272, 96, 112);
+
+    g.strokeStyle = "rgba(34, 54, 80, 0.62)";
+    g.lineWidth = 3.5;
     [0, 128, 256, 384, 512].forEach((p) => {
-      g.beginPath();
-      g.moveTo(p, 0);
-      g.lineTo(p, sz);
-      g.stroke();
-      g.beginPath();
-      g.moveTo(0, p);
-      g.lineTo(sz, p);
-      g.stroke();
+      g.beginPath(); g.moveTo(p, 0); g.lineTo(p, sz); g.stroke();
+      g.beginPath(); g.moveTo(0, p); g.lineTo(sz, p); g.stroke();
     });
 
-    // Accent racing stripe
-    g.fillStyle = "#29b9f2";
-    g.fillRect(0, 210, sz, 24);
+    g.fillStyle = "#22bff5";
+    g.fillRect(0, 206, sz, 28);
     g.fillStyle = "#ffbe4d";
-    g.fillRect(0, 238, sz, 7);
+    g.fillRect(0, 238, sz, 8);
 
-    // Rivets
-    g.fillStyle = "rgba(20, 35, 55, 0.5)";
+    g.fillStyle = "rgba(18, 32, 50, 0.52)";
     for (let y = 16; y < sz; y += 128) {
       for (let x = 16; x < sz; x += 32) {
-        g.beginPath();
-        g.arc(x, y, 2.2, 0, Math.PI * 2);
-        g.fill();
+        g.beginPath(); g.arc(x, y, 2.2, 0, Math.PI * 2); g.fill();
       }
     }
 
@@ -244,7 +301,6 @@ window.Starfall3D = window.Starfall3D || {};
     return map;
   }
 
-  // Repair / Landing Pad texture on Haven Dock
   function padTexture() {
     if (cache.pad) return cache.pad;
     const sz = 512;
@@ -253,31 +309,25 @@ window.Starfall3D = window.Starfall3D || {};
     const m = sz / 2;
 
     g.clearRect(0, 0, sz, sz);
-    const bg = g.createRadialGradient(m, m, 20, m, m, 240);
-    bg.addColorStop(0, "rgba(78, 255, 163, 0.34)");
-    bg.addColorStop(0.75, "rgba(78, 255, 163, 0.14)");
+    const bg = g.createRadialGradient(m, m, 18, m, m, 242);
+    bg.addColorStop(0, "rgba(78, 255, 163, 0.44)");
+    bg.addColorStop(0.7, "rgba(78, 255, 163, 0.16)");
     bg.addColorStop(1, "rgba(78, 255, 163, 0)");
     g.fillStyle = bg;
-    g.beginPath();
-    g.arc(m, m, 240, 0, Math.PI * 2);
-    g.fill();
+    g.beginPath(); g.arc(m, m, 242, 0, Math.PI * 2); g.fill();
 
     g.strokeStyle = "#4effa3";
-    g.lineWidth = 10;
-    g.beginPath();
-    g.arc(m, m, 210, 0, Math.PI * 2);
-    g.stroke();
+    g.lineWidth = 11;
+    g.beginPath(); g.arc(m, m, 212, 0, Math.PI * 2); g.stroke();
 
-    g.setLineDash([28, 20]);
+    g.setLineDash([28, 18]);
     g.lineWidth = 7;
-    g.beginPath();
-    g.arc(m, m, 160, 0, Math.PI * 2);
-    g.stroke();
+    g.beginPath(); g.arc(m, m, 162, 0, Math.PI * 2); g.stroke();
     g.setLineDash([]);
 
-    g.fillStyle = "#4effa3";
-    g.fillRect(m - 18, m - 74, 36, 148);
-    g.fillRect(m - 74, m - 18, 148, 36);
+    g.fillStyle = "#5effb0";
+    g.fillRect(m - 19, m - 76, 38, 152);
+    g.fillRect(m - 76, m - 19, 152, 38);
 
     const map = new THREE.CanvasTexture(c);
     map.encoding = THREE.sRGBEncoding;
@@ -285,7 +335,6 @@ window.Starfall3D = window.Starfall3D || {};
     return map;
   }
 
-  // Banded Gas Giant texture
   function planetTexture() {
     if (cache.planet) return cache.planet;
     const c = makeCanvas(1024, 512);
@@ -293,31 +342,28 @@ window.Starfall3D = window.Starfall3D || {};
     const r = rng(9001);
 
     const grad = g.createLinearGradient(0, 0, 0, 512);
-    grad.addColorStop(0, "#1c3556");
-    grad.addColorStop(0.18, "#2b5e87");
-    grad.addColorStop(0.32, "#6a91b8");
-    grad.addColorStop(0.46, "#365f82");
-    grad.addColorStop(0.58, "#88a4c2");
-    grad.addColorStop(0.74, "#2d4c73");
-    grad.addColorStop(1, "#14243b");
+    grad.addColorStop(0, "#14294a");
+    grad.addColorStop(0.16, "#275d8a");
+    grad.addColorStop(0.3, "#7aa2c9");
+    grad.addColorStop(0.45, "#335e86");
+    grad.addColorStop(0.58, "#9cb8d4");
+    grad.addColorStop(0.75, "#284c75");
+    grad.addColorStop(1, "#102036");
     g.fillStyle = grad;
     g.fillRect(0, 0, 1024, 512);
 
-    for (let i = 0; i < 65; i++) {
+    for (let i = 0; i < 85; i++) {
       const y = r() * 512;
-      const h = 4 + r() * 22;
-      g.fillStyle = r() < 0.5 ? "rgba(255, 224, 178, 0.08)" : "rgba(18, 32, 56, 0.14)";
+      const h = 3 + r() * 22;
+      g.fillStyle = r() < 0.5 ? "rgba(255, 224, 178, 0.1)" : "rgba(12, 26, 48, 0.16)";
       g.fillRect(0, y, 1024, h);
     }
-
-    // Soft storm oval
-    const sg = g.createRadialGradient(340, 295, 5, 340, 295, 62);
-    sg.addColorStop(0, "rgba(255, 194, 130, 0.52)");
+    const sg = g.createRadialGradient(340, 295, 5, 340, 295, 68);
+    sg.addColorStop(0, "rgba(255, 198, 134, 0.62)");
+    sg.addColorStop(0.6, "rgba(220, 134, 96, 0.28)");
     sg.addColorStop(1, "rgba(255, 194, 130, 0)");
     g.fillStyle = sg;
-    g.beginPath();
-    g.ellipse(340, 295, 64, 30, 0, 0, Math.PI * 2);
-    g.fill();
+    g.beginPath(); g.ellipse(340, 295, 70, 32, 0, 0, Math.PI * 2); g.fill();
 
     const tex = new THREE.CanvasTexture(c);
     tex.encoding = THREE.sRGBEncoding;
@@ -333,10 +379,11 @@ window.Starfall3D = window.Starfall3D || {};
     for (let x = 0; x < 512; x++) {
       const t = x / 512;
       const edge = Math.sin(t * Math.PI);
-      const band = 0.5 + 0.5 * Math.sin(t * 48) * 0.4 + 0.3 * Math.sin(t * 140);
-      const a = Math.max(0, edge * (0.18 + band * 0.48) * (t > 0.58 && t < 0.63 ? 0.15 : 1));
-      const warm = 175 + Math.floor(r() * 45);
-      g.fillStyle = `rgba(${warm}, ${warm + 10}, 235, ${a.toFixed(3)})`;
+      const band = 0.5 + 0.5 * Math.sin(t * 52) * 0.4 + 0.32 * Math.sin(t * 155);
+      const gap = t > 0.56 && t < 0.62 ? 0.1 : 1;
+      const a = Math.max(0, edge * (0.2 + band * 0.54) * gap);
+      const warm = 180 + Math.floor(r() * 48);
+      g.fillStyle = `rgba(${warm}, ${Math.min(255, warm + 12)}, 240, ${a.toFixed(3)})`;
       g.fillRect(x, 0, 1, 32);
     }
     const tex = new THREE.CanvasTexture(c);
@@ -350,7 +397,7 @@ window.Starfall3D = window.Starfall3D || {};
     const sz = 256;
     const c = makeCanvas(sz, sz);
     const g = c.getContext("2d");
-    g.fillStyle = "#2b394c";
+    g.fillStyle = "#263649";
     g.fillRect(0, 0, sz, sz);
     g.strokeStyle = "#ffbe4d";
     g.lineWidth = 14;
@@ -358,10 +405,8 @@ window.Starfall3D = window.Starfall3D || {};
     g.strokeStyle = "rgba(255,190,77,0.45)";
     g.lineWidth = 6;
     g.beginPath();
-    g.moveTo(28, 28);
-    g.lineTo(sz - 28, sz - 28);
-    g.moveTo(sz - 28, 28);
-    g.lineTo(28, sz - 28);
+    g.moveTo(28, 28); g.lineTo(sz - 28, sz - 28);
+    g.moveTo(sz - 28, 28); g.lineTo(28, sz - 28);
     g.stroke();
     g.fillStyle = "#ffbe4d";
     g.fillRect(92, 114, 72, 28);
@@ -375,10 +420,10 @@ window.Starfall3D = window.Starfall3D || {};
     if (cache.glow) return cache.glow;
     const c = makeCanvas(128, 128);
     const g = c.getContext("2d");
-    const gr = g.createRadialGradient(64, 64, 2, 64, 64, 62);
+    const gr = g.createRadialGradient(64, 64, 1, 64, 64, 62);
     gr.addColorStop(0, "rgba(255,255,255,1)");
-    gr.addColorStop(0.28, "rgba(255,255,255,0.65)");
-    gr.addColorStop(0.6, "rgba(255,255,255,0.18)");
+    gr.addColorStop(0.22, "rgba(255,255,255,0.72)");
+    gr.addColorStop(0.52, "rgba(255,255,255,0.22)");
     gr.addColorStop(1, "rgba(255,255,255,0)");
     g.fillStyle = gr;
     g.fillRect(0, 0, 128, 128);
@@ -387,14 +432,92 @@ window.Starfall3D = window.Starfall3D || {};
     return tex;
   }
 
+  function createAtmosphereMaterial(colorHex = 0x55caff, intensity = 1.15, power = 3.2) {
+    return new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Color(colorHex) },
+        uIntensity: { value: intensity },
+        uPower: { value: power }
+      },
+      vertexShader: `
+        varying vec3 vNormal;
+        varying vec3 vViewDir;
+        void main() {
+          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+          vNormal = normalize(normalMatrix * normal);
+          vViewDir = normalize(-mvPos.xyz);
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColor;
+        uniform float uIntensity;
+        uniform float uPower;
+        varying vec3 vNormal;
+        varying vec3 vViewDir;
+        void main() {
+          float rim = pow(max(0.0, 1.0 - max(0.0, dot(vNormal, vViewDir))), uPower);
+          gl_FragColor = vec4(uColor, rim * uIntensity);
+        }
+      `,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.FrontSide
+    });
+  }
+
+  function createShieldMaterial(colorHex = 0x4de1ff) {
+    return new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Color(colorHex) },
+        uOpacity: { value: 0.0 },
+        uTime: { value: 0.0 }
+      },
+      vertexShader: `
+        varying vec3 vNormal;
+        varying vec3 vViewDir;
+        varying vec3 vLocal;
+        void main() {
+          vLocal = position;
+          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+          vNormal = normalize(normalMatrix * normal);
+          vViewDir = normalize(-mvPos.xyz);
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColor;
+        uniform float uOpacity;
+        uniform float uTime;
+        varying vec3 vNormal;
+        varying vec3 vViewDir;
+        varying vec3 vLocal;
+        void main() {
+          float rim = pow(max(0.0, 1.0 - abs(dot(vNormal, vViewDir))), 2.2);
+          float wave = 0.55 + 0.45 * sin(vLocal.y * 4.5 + uTime * 14.0);
+          float grid = step(0.86, abs(sin(vLocal.x * 2.2))) + step(0.86, abs(sin(vLocal.z * 2.2)));
+          float a = uOpacity * (rim * 1.1 + min(0.5, grid * 0.22)) * wave;
+          gl_FragColor = vec4(uColor * (1.2 + rim * 0.6), clamp(a, 0.0, 0.92));
+        }
+      `,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+  }
+
   window.Starfall3D.Textures = {
     skyTexture,
+    buildEnvMap,
     rockTextures,
     hullTexture,
     padTexture,
     planetTexture,
     ringTexture,
     crateTexture,
-    glowSprite
+    glowSprite,
+    createAtmosphereMaterial,
+    createShieldMaterial
   };
 })();

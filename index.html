@@ -32,8 +32,10 @@
           <div class="key-item"><kbd>RMB</kbd> / <kbd>F</kbd><span>3D Grappling Hook</span></div>
           <div class="key-item"><kbd>Shift</kbd><span>Jetpack / Ship Boost</span></div>
           <div class="key-item"><kbd>E</kbd><span>Exit / Board Ship</span></div>
+          <div class="key-item"><kbd>V</kbd><span>Toggle 1st / 3rd Person</span></div>
           <div class="key-item"><kbd>Q</kbd> / <kbd>Tab</kbd><span>Weapon Wheel (Slow-Mo)</span></div>
           <div class="key-item"><kbd>P</kbd> Ping All • <kbd>B</kbd> Ping Menu</div>
+          <div class="key-item"><kbd>M</kbd><span>Toggle Audio / SFX</span></div>
         </div>
 
         <button id="btn-start" class="btn-primary">LAUNCH 3D MISSION</button>
@@ -46,6 +48,10 @@
       <span>CLICK ANYWHERE TO AIM</span>
       <small>Press <kbd>B</kbd> for Ping Menu • <kbd>P</kbd> to Ping • <kbd>ESC</kbd> frees cursor</small>
     </div>
+
+    <!-- Subtle 1st-person curved helmet visor rim & damage flash -->
+    <div id="visor-overlay" class="visor-overlay hidden"></div>
+    <div id="damage-vignette" class="damage-vignette"></div>
 
     <!-- In-Game HUD -->
     <div id="hud" class="hud hidden">
@@ -103,6 +109,7 @@
           <span class="stat-val green" id="ping-count-val">1</span>
         </div>
         <div class="hud-mini-actions">
+          <button id="hud-cam-btn" class="mini-btn" title="Toggle 1st/3rd person (V)"><kbd>V</kbd> 3RD</button>
           <button id="hud-ping-btn" class="mini-btn"><kbd>P</kbd> Ping</button>
           <button id="hud-menu-btn" class="mini-btn"><kbd>B</kbd> Add</button>
           <button id="hud-mute-btn" class="mini-btn"><kbd>M</kbd> SFX</button>
@@ -146,6 +153,7 @@
         <div class="hotbar" id="hotbar"></div>
         <div class="key-strip">
           <span><kbd>E</kbd> <em id="hint-ship">Exit</em></span>
+          <span><kbd>V</kbd> Cam</span>
           <span><kbd>RMB</kbd>/<kbd>F</kbd> Grapple</span>
           <span><kbd>Q</kbd> Wheel</span>
           <span><kbd>P</kbd> Ping</span>

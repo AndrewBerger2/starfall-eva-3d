@@ -15,7 +15,8 @@ window.Starfall3D = window.Starfall3D || {};
       "mode-badge", "mode-label", "hp-label", "hp-fill", "hp-val",
       "shield-fill", "shield-val", "aux-label", "fuel-fill", "fuel-val",
       "surface-pill", "salvage-val", "sectors-val", "ping-count-val",
-      "hud-ping-btn", "hud-menu-btn", "hud-mute-btn",
+      "hud-cam-btn", "hud-ping-btn", "hud-menu-btn", "hud-mute-btn",
+      "visor-overlay", "damage-vignette",
       "ping-banner", "ping-banner-text",
       "boss-bar", "boss-fill",
       "context-prompt", "toast-container",
@@ -39,6 +40,7 @@ window.Starfall3D = window.Starfall3D || {};
     });
 
     el["btn-start"].addEventListener("click", () => callbacks.onStart && callbacks.onStart());
+    el["hud-cam-btn"].addEventListener("click", (e) => { e.stopPropagation(); callbacks.onToggleCam && callbacks.onToggleCam(); });
     el["hud-ping-btn"].addEventListener("click", (e) => { e.stopPropagation(); callbacks.onPing && callbacks.onPing(); });
     el["hud-menu-btn"].addEventListener("click", (e) => { e.stopPropagation(); callbacks.onTogglePingMenu && callbacks.onTogglePingMenu(true); });
     el["hud-mute-btn"].addEventListener("click", (e) => {
@@ -135,7 +137,13 @@ window.Starfall3D = window.Starfall3D || {};
 
     const inShip = state.mode === "ship";
     el["mode-badge"].classList.toggle("eva", !inShip);
-    el["mode-label"].textContent = inShip ? "PILOTING: VANGUARD-01" : "EVA • OVER-SHOULDER";
+    const viewTag = state.cameraMode === "first" ? "1ST" : "3RD";
+    el["mode-label"].textContent = inShip
+      ? (state.cameraMode === "first" ? "COCKPIT: VANGUARD-01" : "PILOTING: VANGUARD-01")
+      : (state.cameraMode === "first" ? "EVA • 1ST PERSON" : "EVA • OVER-SHOULDER");
+    el["hud-cam-btn"].innerHTML = `<kbd>V</kbd> ${viewTag}`;
+    el["visor-overlay"].classList.toggle("hidden", state.cameraMode !== "first");
+    el["damage-vignette"].style.opacity = String(Math.max(0, Math.min(0.88, state.damageFlash || 0)));
     el["hp-label"].textContent = inShip ? "HULL" : "SUIT";
     el["aux-label"].textContent = inShip ? "BOOST" : "JETPK";
 
@@ -317,6 +325,27 @@ window.Starfall3D = window.Starfall3D || {};
   const projVec = new THREE.Vector3();
   function drawOverlay(ctx, w, h, state, camera, time) {
     ctx.clearRect(0, 0, w, h);
+
+    // Kinetic speed-lines when ship-boosting, jetpacking hard, or grappling!
+    const fast = (state.mode === "ship" && state.ship.boosting) || state.grapple.active;
+    if (fast) {
+      ctx.save();
+      const cx = w / 2, cy = h / 2;
+      const count = state.grapple.active ? 22 : 16;
+      const col = state.grapple.active ? "rgba(77, 225, 255, 0.24)" : "rgba(255, 200, 108, 0.22)";
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.6;
+      for (let i = 0; i < count; i++) {
+        const a = (i / count) * Math.PI * 2 + Math.sin(time * 7 + i) * 0.08;
+        const r0 = Math.min(w, h) * (0.28 + ((i * 19 + time * 120) % 14) * 0.014);
+        const r1 = r0 + 55 + (i % 3) * 28;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+        ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
 
     // Floating damage numbers projected from 3D world!
     ctx.font = "700 13px 'JetBrains Mono', monospace";

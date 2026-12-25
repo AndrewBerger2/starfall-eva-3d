@@ -153,6 +153,7 @@ window.Starfall3D = window.Starfall3D || {};
     },
     pickup() { tone("sine", 660, 990, 0.11, 0.075); tone("sine", 990, 1320, 0.14, 0.055, 0.06); },
     wheelTick() { tone("sine", 700, 790, 0.035, 0.035); },
+    camToggle() { tone("sine", 540, 810, 0.08, 0.065); },
     sectorClear() { [523, 659, 784, 1046].forEach((n, i) => tone("triangle", n, n * 1.01, 0.3, 0.085, i * 0.09)); },
     playerHurt() { tone("sawtooth", 140, 68, 0.14, 0.1); burst(0.1, 500, 1.0, 0.08, "lowpass"); }
   };

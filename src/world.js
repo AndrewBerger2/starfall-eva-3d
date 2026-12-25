@@ -68,21 +68,29 @@ window.Starfall3D = window.Starfall3D || {};
     const planetGroup = new THREE.Group();
     planetGroup.position.set(620, 145, -1180);
     const planet = new THREE.Mesh(
-      new THREE.SphereGeometry(260, 40, 32),
+      new THREE.SphereGeometry(260, 48, 36),
       new THREE.MeshStandardMaterial({
         map: Tex.planetTexture(),
-        roughness: 0.9,
-        metalness: 0.04
+        roughness: 0.88,
+        metalness: 0.06
       })
     );
     planetGroup.add(planet);
+
+    // GLSL Fresnel atmospheric rim glow around the gas giant!
+    const atmo = new THREE.Mesh(
+      new THREE.SphereGeometry(271, 44, 32),
+      Tex.createAtmosphereMaterial(0x55caff, 1.25, 2.8)
+    );
+    planetGroup.add(atmo);
+
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(330, 560, 72),
+      new THREE.RingGeometry(330, 560, 84),
       new THREE.MeshBasicMaterial({
         map: Tex.ringTexture(),
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.78
+        opacity: 0.82
       })
     );
     ring.rotation.x = Math.PI / 2 - 0.34;
@@ -90,13 +98,53 @@ window.Starfall3D = window.Starfall3D || {};
     planetGroup.add(ring);
     scene.add(planetGroup);
 
-    // Distant glowing star/sun disc
+    // Soft distant nebula glow billboards for rich layered depth
+    const nebCols = [0x2a66cc, 0x8244bd, 0x1ea3b8, 0xc24f78];
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const sp = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: Tex.glowSprite(),
+          color: nebCols[i % nebCols.length],
+          transparent: true,
+          opacity: 0.14,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        })
+      );
+      sp.position.set(Math.cos(a) * 1400, (rand() - 0.5) * 420, Math.sin(a) * 1400);
+      sp.scale.set(950, 950, 1);
+      scene.add(sp);
+    }
+
+    // Cosmic drifting dust motes for crisp motion feel
+    const dustGeo = new THREE.BufferGeometry();
+    const dustPos = new Float32Array(700 * 3);
+    for (let i = 0; i < 700; i++) {
+      dustPos[i * 3] = (rand() - 0.5) * 520;
+      dustPos[i * 3 + 1] = (rand() - 0.5) * 160;
+      dustPos[i * 3 + 2] = (rand() - 0.5) * 520;
+    }
+    dustGeo.setAttribute("position", new THREE.BufferAttribute(dustPos, 3));
+    const dustPts = new THREE.Points(
+      dustGeo,
+      new THREE.PointsMaterial({ color: 0x9ce8ff, size: 0.7, transparent: true, opacity: 0.42 })
+    );
+    scene.add(dustPts);
+
+    // Distant glowing star/sun disc + multi-layer corona
     const sunDisc = new THREE.Sprite(
-      new THREE.SpriteMaterial({ map: Tex.glowSprite(), color: 0xffe4b8, transparent: true, opacity: 0.95 })
+      new THREE.SpriteMaterial({ map: Tex.glowSprite(), color: 0xffe8c2, transparent: true, opacity: 0.96, blending: THREE.AdditiveBlending })
     );
     sunDisc.position.set(-1100, 520, -1050);
-    sunDisc.scale.set(340, 340, 1);
+    sunDisc.scale.set(360, 360, 1);
     scene.add(sunDisc);
+    const sunCorona = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: Tex.glowSprite(), color: 0xffaa66, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending })
+    );
+    sunCorona.position.copy(sunDisc.position);
+    sunCorona.scale.set(780, 780, 1);
+    scene.add(sunCorona);
 
     // 3. Dramatic Cinematic Lighting
     const hemi = new THREE.HemisphereLight(0x88bfff, 0x1b1a30, 0.72);
@@ -417,7 +465,8 @@ window.Starfall3D = window.Starfall3D || {};
       derelicts,
       miniRocks,
       pickables,
-      planetGroup
+      planetGroup,
+      dustPts
     };
   }
 
