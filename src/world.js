@@ -498,8 +498,26 @@ window.Starfall3D = window.Starfall3D || {};
     return { ...base, name: "WARDEN-IX", r: 7.4, hp: 920, maxHp: 920, armor: 0.8, speed: 8.5, aggro: 165, damage: 16, score: 400, patternCount: 3 };
   }
 
+  function closestPointOnPolyXZ(px, pz, poly) {
+    let best = null;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % poly.length];
+      const abx = b.x - a.x;
+      const abz = b.z - a.z;
+      const lenSq = abx * abx + abz * abz || 1;
+      const t = Math.max(0, Math.min(1, ((px - a.x) * abx + (pz - a.z) * abz) / lenSq));
+      const cx = a.x + abx * t;
+      const cz = a.z + abz * t;
+      const dist = Math.hypot(px - cx, pz - cz);
+      if (!best || dist < best.dist) best = { x: cx, z: cz, dist };
+    }
+    return best;
+  }
+
   window.Starfall3D.World = {
     buildWorld,
-    pointInPolyXZ
+    pointInPolyXZ,
+    closestPointOnPolyXZ
   };
 })();

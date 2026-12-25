@@ -256,49 +256,108 @@ window.Starfall3D = window.Starfall3D || {};
     return cache[key];
   }
 
-  function hullTexture() {
-    if (cache.hull) return cache.hull;
+  function hullMaps() {
+    if (cache.hullMaps) return cache.hullMaps;
     const sz = 512;
-    const c = makeCanvas(sz, sz);
-    const g = c.getContext("2d");
+    const diff = makeCanvas(sz, sz);
+    const g = diff.getContext("2d");
+    const bump = makeCanvas(sz, sz);
+    const bg = bump.getContext("2d");
+    const rough = makeCanvas(sz, sz);
+    const rg = rough.getContext("2d");
 
-    g.fillStyle = "#d4e0ee";
-    g.fillRect(0, 0, sz, sz);
+    g.fillStyle = "#cbd8e6"; g.fillRect(0, 0, sz, sz);
+    bg.fillStyle = "#a0a0a0"; bg.fillRect(0, 0, sz, sz);
+    rg.fillStyle = "#525252"; rg.fillRect(0, 0, sz, sz);
 
-    for (let i = 0; i < 200; i++) {
-      g.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.08)" : "rgba(24,44,72,0.06)";
-      g.fillRect(0, (i / 200) * sz, sz, 2);
+    // Directional brushed titanium micro-grain
+    for (let i = 0; i < 240; i++) {
+      g.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.08)" : "rgba(20,38,64,0.07)";
+      g.fillRect(0, (i / 240) * sz, sz, 2);
+      rg.fillStyle = i % 3 === 0 ? "#424242" : "#666666";
+      rg.fillRect(0, (i / 240) * sz, sz, 2);
     }
 
-    g.fillStyle = "rgba(38, 62, 92, 0.12)";
-    g.fillRect(16, 16, 96, 96);
-    g.fillRect(272, 144, 110, 88);
-    g.fillRect(144, 272, 96, 112);
-
-    g.strokeStyle = "rgba(34, 54, 80, 0.62)";
-    g.lineWidth = 3.5;
-    [0, 128, 256, 384, 512].forEach((p) => {
-      g.beginPath(); g.moveTo(p, 0); g.lineTo(p, sz); g.stroke();
-      g.beginPath(); g.moveTo(0, p); g.lineTo(sz, p); g.stroke();
+    // Distinct tonal armor plates for hard-surface realism
+    const plates = [
+      [12, 12, 108, 104, "rgba(38,62,92,0.16)"],
+      [140, 12, 104, 104, "rgba(255,255,255,0.1)"],
+      [268, 140, 112, 92, "rgba(28,48,74,0.2)"],
+      [140, 268, 104, 116, "rgba(42,66,96,0.14)"],
+      [392, 268, 108, 108, "rgba(20,36,56,0.22)"]
+    ];
+    plates.forEach(([x, y, w, h, col]) => {
+      g.fillStyle = col; g.fillRect(x, y, w, h);
+      bg.fillStyle = "#b8b8b8"; bg.fillRect(x + 2, y + 2, w - 4, h - 4);
+      rg.fillStyle = "#484848"; rg.fillRect(x, y, w, h);
     });
 
-    g.fillStyle = "#22bff5";
-    g.fillRect(0, 206, sz, 28);
-    g.fillStyle = "#ffbe4d";
-    g.fillRect(0, 238, sz, 8);
+    // Recessed panel seams (strong bump groove!)
+    g.strokeStyle = "rgba(22, 36, 56, 0.72)"; g.lineWidth = 3.5;
+    bg.strokeStyle = "#222222"; bg.lineWidth = 5;
+    rg.strokeStyle = "#c8c8c8"; rg.lineWidth = 4;
+    [0, 128, 256, 384, 512].forEach((p) => {
+      [g, bg, rg].forEach((ctx) => {
+        ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, sz); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(sz, p); ctx.stroke();
+      });
+    });
 
-    g.fillStyle = "rgba(18, 32, 50, 0.52)";
+    // Squad livery stripe + micro-weathering along seams
+    g.fillStyle = "#1fb8f0"; g.fillRect(0, 206, sz, 28);
+    g.fillStyle = "#ffbe4d"; g.fillRect(0, 238, sz, 8);
     for (let y = 16; y < sz; y += 128) {
       for (let x = 16; x < sz; x += 32) {
+        g.fillStyle = "rgba(18, 32, 50, 0.6)";
         g.beginPath(); g.arc(x, y, 2.2, 0, Math.PI * 2); g.fill();
+        bg.fillStyle = "#e8e8e8";
+        bg.beginPath(); bg.arc(x, y, 2.6, 0, Math.PI * 2); bg.fill();
       }
     }
 
-    const map = new THREE.CanvasTexture(c);
-    map.wrapS = map.wrapT = THREE.RepeatWrapping;
-    map.encoding = THREE.sRGBEncoding;
+    const map = new THREE.CanvasTexture(diff);
+    map.wrapS = map.wrapT = THREE.RepeatWrapping; map.encoding = THREE.sRGBEncoding;
+    const bumpMap = new THREE.CanvasTexture(bump);
+    bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
+    const roughnessMap = new THREE.CanvasTexture(rough);
+    roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+
+    cache.hullMaps = { map, bumpMap, roughnessMap };
     cache.hull = map;
-    return map;
+    return cache.hullMaps;
+  }
+
+  function hullTexture() {
+    return hullMaps().map;
+  }
+
+  function cockpitDashTexture() {
+    if (cache.dash) return cache.dash;
+    const c = makeCanvas(512, 160);
+    const g = c.getContext("2d");
+    g.fillStyle = "#081220"; g.fillRect(0, 0, 512, 160);
+    // Left radar panel
+    g.strokeStyle = "#4de1ff"; g.lineWidth = 2;
+    g.beginPath(); g.arc(92, 80, 52, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.arc(92, 80, 28, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = "#4effa3"; g.beginPath(); g.arc(108, 62, 5, 0, Math.PI * 2); g.fill();
+    // Center artificial horizon
+    g.strokeStyle = "#ffbe4d"; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(200, 80); g.lineTo(312, 80); g.stroke();
+    g.strokeStyle = "rgba(77,225,255,0.65)"; g.lineWidth = 2;
+    [48, 64, 96, 112].forEach((y) => {
+      g.beginPath(); g.moveTo(222, y); g.lineTo(290, y); g.stroke();
+    });
+    // Right power bars
+    [358, 382, 406, 430, 454].forEach((x, i) => {
+      g.fillStyle = i < 3 ? "#4de1ff" : "#ffbe4d";
+      const h = 36 + (i % 3) * 24;
+      g.fillRect(x, 126 - h, 14, h);
+    });
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    cache.dash = tex;
+    return tex;
   }
 
   function padTexture() {
@@ -512,6 +571,8 @@ window.Starfall3D = window.Starfall3D || {};
     buildEnvMap,
     rockTextures,
     hullTexture,
+    hullMaps,
+    cockpitDashTexture,
     padTexture,
     planetTexture,
     ringTexture,

@@ -1050,6 +1050,97 @@ window.Starfall3D = window.Starfall3D || {};
     UI.updateHUD(state, dt);
   }
 
+  // Solid 3D collision against ALL flat asteroid mesas (top plateau, cliff walls, AND tapered underside rock!)
+  function isPointInsideMesa(x, y, z, pad = 0) {
+    for (const a of world.asteroids) {
+      const top = a.topY + pad;
+      const mid = a.topY - a.slabThickness - 1.4;
+      const bot = mid - a.keelDepth - pad;
+      if (y > top || y < bot) continue;
+      if (y >= mid) {
+        if (World.pointInPolyXZ(x, z, a.poly)) return a;
+      } else {
+        // Tapered rocky underside ellipse volume
+        const t = Math.max(0, (y - bot) / Math.max(0.01, mid - bot)); // 0 at bottom tip, 1 at slab belly
+        const scale = Math.max(0.14, t * 1.04);
+        const dx = (x - a.x) / (a.rx * scale + pad);
+        const dz = (z - a.z) / (a.rz * scale + pad);
+        if (dx * dx + dz * dz <= 1.0) return a;
+      }
+    }
+    return null;
+  }
+
+  function resolveMesaCollisions(ent, radXZ, topClearance, isShip) {
+    let hitSomething = false;
+    for (const a of world.asteroids) {
+      const top = a.topY + topClearance;
+      const slabBot = a.topY - a.slabThickness - 1.8;
+      const keelTip = slabBot - a.keelDepth - radXZ * 0.45;
+      if (ent.y > top + 0.5 || ent.y < keelTip) continue;
+
+      // Upper slab band (flat plateau top + vertical bevelled cliff walls)
+      if (ent.y >= slabBot - radXZ * 0.35) {
+        const inside = World.pointInPolyXZ(ent.x, ent.z, a.poly);
+        const edge = World.closestPointOnPolyXZ(ent.x, ent.z, a.poly);
+        if (!inside && (!edge || edge.dist > radXZ)) continue;
+
+        // If near the top surface, land / glide cleanly on top!
+        if (ent.y >= a.topY - (isShip ? 2.5 : 3.2)) {
+          if (ent.y < top) {
+            ent.y = top;
+            if (ent.vy < 0) ent.vy = 0;
+            hitSomething = true;
+          }
+        } else {
+          // Vertical cliff wall! Push strictly OUTWARD past the polygon edge
+          let nx = ent.x - edge.x;
+          let nz = ent.z - edge.z;
+          const len = Math.hypot(nx, nz) || 0.001;
+          nx /= len; nz /= len;
+          if (inside) { nx = -nx; nz = -nz; }
+          ent.x = edge.x + nx * (radXZ + 0.45);
+          ent.z = edge.z + nz * (radXZ + 0.45);
+          const vn = ent.vx * nx + ent.vz * nz;
+          if (vn < 0) {
+            ent.vx -= nx * vn * 1.25;
+            ent.vz -= nz * vn * 1.25;
+          }
+          hitSomething = true;
+        }
+      } else {
+        // Tapered rocky underside keel! Push smoothly outward & downward along slope
+        const t = Math.max(0.05, Math.min(1, (ent.y - keelTip) / Math.max(1, slabBot - keelTip)));
+        const rx = a.rx * (0.14 + t * 0.92) + radXZ;
+        const rz = a.rz * (0.14 + t * 0.92) + radXZ;
+        const dx = ent.x - a.x;
+        const dz = ent.z - a.z;
+        const nd = Math.hypot(dx / rx, dz / rz);
+        if (nd < 1.0) {
+          if (nd < 0.001) {
+            ent.y = keelTip - 0.6;
+            if (ent.vy > 0) ent.vy = -Math.abs(ent.vy) * 0.3;
+          } else {
+            const push = 1.02 / nd;
+            ent.x = a.x + dx * push;
+            ent.z = a.z + dz * push;
+            ent.y -= 0.45;
+            const dLen = Math.hypot(dx, dz) || 1;
+            const nx = dx / dLen, nz = dz / dLen;
+            const vn = ent.vx * nx + ent.vz * nz;
+            if (vn < 0) {
+              ent.vx -= nx * vn * 1.2;
+              ent.vz -= nz * vn * 1.2;
+            }
+            if (ent.vy > 0) ent.vy *= -0.25;
+          }
+          hitSomething = true;
+        }
+      }
+    }
+    return hitSomething;
+  }
+
   function updateShip(dt) {
     const s = state.ship;
     vFwd.set(-Math.sin(state.yaw) * Math.cos(state.pitch), Math.sin(state.pitch), -Math.cos(state.yaw) * Math.cos(state.pitch)).normalize();
@@ -1082,16 +1173,11 @@ window.Starfall3D = window.Starfall3D || {};
     s.y = clamp(s.y + s.vy * dt, -110, 180);
     s.z = clamp(s.z + s.vz * dt, -460, 460);
 
-    // Prevent clipping straight through flat asteroid slabs
-    world.asteroids.forEach((a) => {
-      if (World.pointInPolyXZ(s.x, s.z, a.poly)) {
-        const minY = a.topY + 4.5;
-        if (s.y < minY && s.y > a.topY - a.slabThickness) {
-          s.y = minY;
-          if (s.vy < 0) s.vy = 0;
-        }
-      }
-    });
+    // Solid 3D collision with top, cliffs, AND craggy underside of every flat asteroid!
+    if (resolveMesaCollisions(s, 5.2, 4.4, true) && Math.hypot(s.vx, s.vy, s.vz) > 12) {
+      state.shake = Math.max(state.shake, 0.28);
+      spawnBurst(s.x, s.y - 1.5, s.z, 5, 0xffd28a, 14, 0.26, 0.2);
+    }
 
     state.shipRoll += ((-r * 0.34) - state.shipRoll) * Math.min(1, 7 * dt);
     shipModel.group.position.set(s.x, s.y, s.z);
@@ -1216,11 +1302,9 @@ window.Starfall3D = window.Starfall3D || {};
     p.y = clamp(p.y + p.vy * dt, -110, 180);
     p.z = clamp(p.z + p.vz * dt, -460, 460);
 
-    // Land smoothly on flat asteroid slabs
-    if (overAst) {
-      if (p.y < overAst.topY && p.y > overAst.topY - 6 && p.vy <= 0) {
-        p.y = overAst.topY;
-        p.vy = 0;
+    // Solid 3D collision with top, cliff sides, AND underside of every flat asteroid!
+    if (resolveMesaCollisions(p, 1.85, 0.0, false)) {
+      if (overAst && Math.abs(p.y - overAst.topY) < 0.8 && p.vy <= 0) {
         p.groundedOn = overAst;
       }
     }
@@ -1446,6 +1530,13 @@ window.Starfall3D = window.Starfall3D || {};
         }
       }
       if (hit) { scene.remove(pr.mesh); continue; }
+      // Solid asteroid rock blocks projectiles!
+      if (isPointInsideMesa(pos.x, pos.y, pos.z, 0.35)) {
+        if (pr.kind === "nova") explode3D(pos.x, pos.y, pos.z, pr.blastRadius, pr.damage, pr.armorMult, 0xff6b81);
+        else spawnBurst(pos.x, pos.y, pos.z, 3, pr.colorHex, 10, 0.22, 0.16);
+        scene.remove(pr.mesh);
+        continue;
+      }
       keep.push(pr);
     }
     state.projectiles = keep;
@@ -1673,9 +1764,9 @@ window.Starfall3D = window.Starfall3D || {};
     }
     if (UI.isPingMenuOpen()) return;
 
-    if (e.code === "KeyP") { e.preventDefault(); triggerPing(); }
-    else if (e.code === "KeyV") toggleCameraMode();
-    else if (e.code === "KeyE") toggleShip();
+    if (e.code === "KeyP" || (e.key && e.key.toLowerCase() === "p")) { e.preventDefault(); triggerPing(); }
+    else if (e.code === "KeyV" || (e.key && e.key.toLowerCase() === "v")) { e.preventDefault(); toggleCameraMode(); }
+    else if (e.code === "KeyE" || (e.key && e.key.toLowerCase() === "e")) toggleShip();
     else if (e.code === "KeyF") fireGrapple();
     else if (e.code === "KeyQ" || e.code === "Tab") openWeaponWheel();
     else if (e.code === "KeyM") {

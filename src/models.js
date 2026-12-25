@@ -18,67 +18,102 @@ window.Starfall3D = window.Starfall3D || {};
     return sp;
   }
 
-  // ---- VANGUARD-01 Starter Spaceship ----
+  // ---- VANGUARD-01 Starter Spaceship (Sculpted Hard-Surface PBR) ----
   function createShip() {
     const root = new THREE.Group();
+    const hMaps = Tex.hullMaps();
     const hullMat = new THREE.MeshStandardMaterial({
-      map: Tex.hullTexture(),
-      metalness: 0.72,
-      roughness: 0.24
+      map: hMaps.map,
+      bumpMap: hMaps.bumpMap,
+      bumpScale: 0.14,
+      roughnessMap: hMaps.roughnessMap,
+      metalness: 0.78,
+      roughness: 0.34
     });
     const darkMat = new THREE.MeshStandardMaterial({
-      color: 0x1a2638,
-      metalness: 0.76,
-      roughness: 0.34
+      color: 0x162131,
+      metalness: 0.84,
+      roughness: 0.32
+    });
+    const gunmetalMat = new THREE.MeshStandardMaterial({
+      color: 0x3b4a5e,
+      metalness: 0.88,
+      roughness: 0.24
     });
     const accentMat = new THREE.MeshStandardMaterial({
       color: 0x2ec4f1,
       emissive: 0x1482ad,
-      emissiveIntensity: 0.6,
-      metalness: 0.45,
-      roughness: 0.25
+      emissiveIntensity: 0.65,
+      metalness: 0.48,
+      roughness: 0.22
     });
     const canopyMat = new THREE.MeshStandardMaterial({
       color: 0x5ee5ff,
-      emissive: 0x1c7fa8,
-      emissiveIntensity: 0.55,
-      metalness: 0.94,
-      roughness: 0.06,
+      emissive: 0x105575,
+      emissiveIntensity: 0.42,
+      metalness: 0.96,
+      roughness: 0.05,
       transparent: true,
-      opacity: 0.88
+      opacity: 0.82
     });
 
-    const body = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.15, 6.2), hullMat);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(2.65, 1.12, 6.2), hullMat);
     body.castShadow = true; body.receiveShadow = true;
     root.add(body);
 
-    // Dorsal radiator spine
-    const spine = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.38, 4.4), darkMat);
-    spine.position.set(0, 0.68, 0.8);
-    root.add(spine);
+    // Chined forward fuselage fairing & dorsal radiator spine
+    const chine = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.68, 2.8, 6), hullMat);
+    chine.rotation.x = Math.PI / 2; chine.scale.set(1.15, 1, 0.42);
+    chine.position.set(0, -0.05, -4.0); chine.castShadow = true;
+    root.add(chine);
 
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(1.45, 4.0, 4), hullMat);
+    const spine = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.34, 4.6), gunmetalMat);
+    spine.position.set(0, 0.66, 0.9); root.add(spine);
+
+    // Dorsal comm antenna mast
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.05, 1.5, 6), gunmetalMat);
+    mast.position.set(-0.35, 1.4, 2.1); mast.rotation.x = -0.22; root.add(mast);
+
+    // Landing skids under belly
+    [-1.1, 1.1].forEach((x) => {
+      const skid = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16, 3.2), darkMat);
+      skid.position.set(x, -0.78, 0.1); root.add(skid);
+      const strut = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.32, 0.2), gunmetalMat);
+      strut.position.set(x, -0.62, -0.8); root.add(strut);
+      const strut2 = strut.clone(); strut2.position.z = 1.0; root.add(strut2);
+    });
+
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(1.12, 3.6, 6), hullMat);
     nose.rotation.x = -Math.PI / 2;
-    nose.rotation.y = Math.PI / 4;
-    nose.scale.set(1.22, 1, 0.5);
-    nose.position.set(0, -0.04, -5.1);
+    nose.scale.set(1.18, 1, 0.46);
+    nose.position.set(0, -0.06, -6.5);
     nose.castShadow = true;
     root.add(nose);
 
-    [-1.55, 1.55].forEach((x) => {
-      const intake = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.88, 4.0), darkMat);
-      intake.position.set(x, -0.1, 0.35);
-      intake.castShadow = true;
-      root.add(intake);
-      const trim = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 3.8), accentMat);
-      trim.position.set(x + (x > 0 ? 0.5 : -0.5), 0.15, 0.2);
-      root.add(trim);
+    // Nose pitot sensor probe
+    const probe = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.05, 1.1, 6), gunmetalMat);
+    probe.rotation.x = Math.PI / 2; probe.position.set(0, -0.08, -8.5); root.add(probe);
+
+    [-1.58, 1.58].forEach((x) => {
+      const intake = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.9, 4.1), darkMat);
+      intake.position.set(x, -0.1, 0.3); intake.castShadow = true; root.add(intake);
+      const cowl = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.62, 0.12), new THREE.MeshBasicMaterial({ color: 0x3ec8ff }));
+      cowl.position.set(x, -0.08, -1.78); root.add(cowl);
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 3.9), accentMat);
+      trim.position.set(x + (x > 0 ? 0.54 : -0.54), 0.15, 0.2); root.add(trim);
     });
 
-    const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.98, 22, 16), canopyMat);
-    canopy.scale.set(0.95, 0.58, 1.98);
-    canopy.position.set(0, 0.62, -1.0);
+    const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.98, 24, 18), canopyMat);
+    canopy.scale.set(0.96, 0.58, 2.02);
+    canopy.position.set(0, 0.62, -1.05);
     root.add(canopy);
+    // Canopy structural frame ribs for realistic cockpit silhouette
+    [-0.55, 0.55].forEach((x) => {
+      const rib = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.045, 6, 18, Math.PI), darkMat);
+      rib.position.set(x * 0.42, 0.52, -1.1);
+      rib.rotation.y = Math.PI / 2; rib.scale.set(1.72, 0.62, 1);
+      root.add(rib);
+    });
 
     const wingShape = new THREE.Shape();
     wingShape.moveTo(0, 0);
@@ -180,34 +215,32 @@ window.Starfall3D = window.Starfall3D || {};
     return { group: root, muzzleLeft, muzzleRight, flames, glowSprites, engLight, shieldShell, shieldMat };
   }
 
-  // ---- 1st-Person Ship Cockpit Frame (attached to camera in Ship 1st-person mode!) ----
+  // ---- 1st-Person Ship Cockpit Frame (Detailed Instrument Console!) ----
   function createCockpitRig() {
     const g = new THREE.Group();
-    const strutMat = new THREE.MeshStandardMaterial({ color: 0x162233, metalness: 0.8, roughness: 0.28 });
-    const glowMat = new THREE.MeshBasicMaterial({ color: 0x4de1ff, transparent: true, opacity: 0.65 });
+    const strutMat = new THREE.MeshStandardMaterial({ color: 0x162233, metalness: 0.86, roughness: 0.26 });
 
-    // Lower dashboard cowling
-    const dash = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.42, 0.7), strutMat);
-    dash.position.set(0, -0.78, -1.35);
-    dash.rotation.x = 0.22;
-    g.add(dash);
+    // Lower dashboard cowling with glowing radar / horizon display!
+    const dash = new THREE.Mesh(new THREE.BoxGeometry(2.75, 0.52, 0.72), strutMat);
+    dash.position.set(0, -0.82, -1.36); dash.rotation.x = 0.24; g.add(dash);
 
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.025, 0.04), glowMat);
-    strip.position.set(0, -0.57, -1.18);
-    g.add(strip);
+    const screen = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.75, 0.44),
+      new THREE.MeshBasicMaterial({ map: Tex.cockpitDashTexture(), transparent: true, opacity: 0.92 })
+    );
+    screen.position.set(0, -0.63, -0.99); screen.rotation.x = -0.35; g.add(screen);
 
-    // Side canopy frame struts
-    [-1.05, 1.05].forEach((x) => {
-      const s = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.6, 0.08), strutMat);
-      s.position.set(x, 0.05, -1.25);
-      s.rotation.z = x > 0 ? 0.28 : -0.28;
-      g.add(s);
+    // Side canopy frame struts + armrests
+    [-1.08, 1.08].forEach((x) => {
+      const s = new THREE.Mesh(new THREE.BoxGeometry(0.085, 1.68, 0.09), strutMat);
+      s.position.set(x, 0.04, -1.24); s.rotation.z = x > 0 ? 0.3 : -0.3; g.add(s);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.85), strutMat);
+      rail.position.set(x * 0.96, -0.62, -0.92); g.add(rail);
     });
 
-    // Top brow frame
-    const top = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.14, 0.18), strutMat);
-    top.position.set(0, 0.82, -1.25);
-    g.add(top);
+    // Overhead canopy arch
+    const top = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.14, 0.18), strutMat);
+    top.position.set(0, 0.84, -1.22); g.add(top);
 
     g.visible = false;
     return g;
@@ -289,97 +322,108 @@ window.Starfall3D = window.Starfall3D || {};
     };
   }
 
-  // ---- Articulated 3rd-Person EVA Astronaut ----
+  // ---- Articulated 3rd-Person EVA Astronaut (Sculpted Hard-Surface Suit) ----
   function createAstronaut() {
     const root = new THREE.Group();
-    const suitMat = new THREE.MeshStandardMaterial({ color: 0xe9f2fc, metalness: 0.28, roughness: 0.36 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0x223247, metalness: 0.65, roughness: 0.38 });
-    const accentMat = new THREE.MeshStandardMaterial({ color: 0xffbe4d, emissive: 0x704200, emissiveIntensity: 0.32, metalness: 0.52, roughness: 0.28 });
-    const visorMat = new THREE.MeshStandardMaterial({ color: 0x4de1ff, emissive: 0x166d94, emissiveIntensity: 0.52, metalness: 0.96, roughness: 0.05 });
+    const suitMat = new THREE.MeshStandardMaterial({ color: 0xe6edf6, metalness: 0.24, roughness: 0.42 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x202d40, metalness: 0.72, roughness: 0.32 });
+    const accentMat = new THREE.MeshStandardMaterial({ color: 0xf5ad38, emissive: 0x5c3600, emissiveIntensity: 0.25, metalness: 0.58, roughness: 0.26 });
+    // Iconic gold-iridium reflective NASA-style EVA visor!
+    const visorMat = new THREE.MeshStandardMaterial({ color: 0xffd06e, emissive: 0x3b2400, emissiveIntensity: 0.18, metalness: 0.98, roughness: 0.04 });
 
     const bodyTilt = new THREE.Group();
     root.add(bodyTilt);
 
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(1.06, 1.26, 0.66), suitMat);
-    torso.position.y = 1.9; torso.castShadow = true;
+    // Sculpted rounded torso cuirass + neck collar ring
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.46, 1.24, 14), suitMat);
+    torso.scale.set(1.04, 1, 0.72); torso.position.y = 1.92; torso.castShadow = true;
     bodyTilt.add(torso);
+    const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.62, 0.22), trimMat);
+    chestPlate.position.set(0, 2.04, -0.36); bodyTilt.add(chestPlate);
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.075, 10, 18), trimMat);
+    collar.rotation.x = Math.PI / 2; collar.position.y = 2.52; bodyTilt.add(collar);
 
-    [-0.68, 0.68].forEach((x) => {
-      const p = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), accentMat);
-      p.position.set(x, 2.38, 0); p.castShadow = true;
-      bodyTilt.add(p);
+    // Hip belt
+    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.49, 0.49, 0.2, 14), trimMat);
+    belt.scale.set(1.04, 1, 0.74); belt.position.y = 1.32; bodyTilt.add(belt);
+
+    [-0.66, 0.66].forEach((x) => {
+      const p = new THREE.Mesh(new THREE.SphereGeometry(0.32, 14, 12), accentMat);
+      p.position.set(x, 2.38, 0); p.castShadow = true; bodyTilt.add(p);
     });
 
-    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.94, 1.1, 0.54), trimMat);
-    pack.position.set(0, 2.0, 0.56); pack.castShadow = true;
-    bodyTilt.add(pack);
+    // Sculpted Life-Support Backpack + twin pressurized O2 tanks + antenna whip
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.06, 0.42), trimMat);
+    pack.position.set(0, 2.0, 0.48); pack.castShadow = true; bodyTilt.add(pack);
+    [-0.28, 0.28].forEach((x) => {
+      const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.88, 12), suitMat);
+      tank.position.set(x, 2.02, 0.66); bodyTilt.add(tank);
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 8), accentMat);
+      cap.position.set(x, 2.46, 0.66); bodyTilt.add(cap);
+    });
+    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.025, 0.95, 6), trimMat);
+    ant.position.set(-0.36, 2.86, 0.56); ant.rotation.x = 0.18; bodyTilt.add(ant);
 
-    const statusStrip = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.09, 0.06), new THREE.MeshBasicMaterial({ color: 0x4de1ff }));
-    statusStrip.position.set(0, 2.28, 0.85);
-    bodyTilt.add(statusStrip);
+    const statusStrip = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.08, 0.05), new THREE.MeshBasicMaterial({ color: 0x4de1ff }));
+    statusStrip.position.set(0, 2.28, 0.72); bodyTilt.add(statusStrip);
 
     const jetFlames = [];
     const jetHalos = [];
     [-0.28, 0.28].forEach((x) => {
-      const noz = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, 0.28, 10), trimMat);
-      noz.position.set(x, 1.38, 0.58);
-      bodyTilt.add(noz);
+      const noz = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.17, 0.3, 12), trimMat);
+      noz.position.set(x, 1.38, 0.58); bodyTilt.add(noz);
 
       const fl = new THREE.Mesh(
         new THREE.ConeGeometry(0.17, 1.25, 10),
         new THREE.MeshBasicMaterial({ color: 0xffc65c, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false })
       );
-      fl.rotation.x = Math.PI;
-      fl.position.set(x, 0.68, 0.58);
-      fl.visible = false;
-      bodyTilt.add(fl);
-      jetFlames.push(fl);
+      fl.rotation.x = Math.PI; fl.position.set(x, 0.68, 0.58); fl.visible = false;
+      bodyTilt.add(fl); jetFlames.push(fl);
 
-      const jh = makeGlow(0xffbe4d, 1.4, 0.75);
-      jh.position.set(x, 1.2, 0.58);
-      jh.visible = false;
-      bodyTilt.add(jh);
-      jetHalos.push(jh);
+      const jh = makeGlow(0xffbe4d, 1.5, 0.78);
+      jh.position.set(x, 1.2, 0.58); jh.visible = false;
+      bodyTilt.add(jh); jetHalos.push(jh);
     });
 
     const head = new THREE.Group();
     head.position.set(0, 2.94, 0);
-    const helm = new THREE.Mesh(new THREE.SphereGeometry(0.46, 20, 16), suitMat);
-    helm.castShadow = true;
-    head.add(helm);
-    const visor = new THREE.Mesh(new THREE.SphereGeometry(0.39, 18, 14), visorMat);
-    visor.scale.set(0.96, 0.72, 0.65);
-    visor.position.set(0, 0.02, -0.22);
-    head.add(visor);
+    const helm = new THREE.Mesh(new THREE.SphereGeometry(0.46, 24, 18), suitMat);
+    helm.castShadow = true; head.add(helm);
+    const visor = new THREE.Mesh(new THREE.SphereGeometry(0.4, 22, 16), visorMat);
+    visor.scale.set(0.95, 0.7, 0.68); visor.position.set(0, 0.02, -0.22); head.add(visor);
     bodyTilt.add(head);
 
     const makeLeg = (x) => {
       const g = new THREE.Group();
       g.position.set(x, 1.28, 0);
-      const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.72, 0.4), suitMat);
-      thigh.position.y = -0.34; thigh.castShadow = true;
-      g.add(thigh);
-      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.48, 0.52), trimMat);
-      boot.position.set(0, -0.96, -0.06); boot.castShadow = true;
-      g.add(boot);
+      const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.16, 0.68, 12), suitMat);
+      thigh.position.y = -0.34; thigh.castShadow = true; g.add(thigh);
+      const knee = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), trimMat);
+      knee.position.set(0, -0.66, -0.04); g.add(knee);
+      const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.44, 12), suitMat);
+      shin.position.y = -0.84; g.add(shin);
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.24, 0.54), trimMat);
+      boot.position.set(0, -1.14, -0.08); boot.castShadow = true; g.add(boot);
       return g;
     };
-    const legL = makeLeg(-0.3);
-    const legR = makeLeg(0.3);
+    const legL = makeLeg(-0.28);
+    const legR = makeLeg(0.28);
     bodyTilt.add(legL, legR);
 
     const armL = new THREE.Group();
     armL.position.set(-0.68, 2.26, 0);
-    const lMesh = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.85, 0.3), suitMat);
-    lMesh.position.y = -0.35; armL.add(lMesh);
+    const lMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.11, 0.82, 12), suitMat);
+    lMesh.position.y = -0.36; armL.add(lMesh);
+    const winch = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.28), accentMat);
+    winch.position.set(-0.06, -0.68, -0.1); armL.add(winch);
     const grappleNode = new THREE.Object3D();
-    grappleNode.position.set(0, -0.7, -0.2); armL.add(grappleNode);
+    grappleNode.position.set(0, -0.72, -0.24); armL.add(grappleNode);
     bodyTilt.add(armL);
 
     const armR = new THREE.Group();
     armR.position.set(0.68, 2.26, -0.08);
-    const rMesh = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.3, 0.88), suitMat);
-    rMesh.position.set(0, -0.1, -0.32); armR.add(rMesh);
+    const rMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.12, 0.84, 12), suitMat);
+    rMesh.rotation.x = Math.PI / 2; rMesh.position.set(0, -0.08, -0.34); armR.add(rMesh);
 
     const weaponMount = new THREE.Group();
     weaponMount.position.set(0.05, -0.08, -0.85);
@@ -465,12 +509,39 @@ window.Starfall3D = window.Starfall3D || {};
     slab.userData = { pickKind: "asteroid", refId: ast.id };
     group.add(slab);
 
-    const keelGeo = new THREE.ConeGeometry(Math.min(ast.rx, ast.rz) * 0.92, ast.keelDepth, 11);
+    // Displaced, craggy multi-faceted rocky underside (much more realistic than a smooth cone!)
+    const keelGeo = new THREE.ConeGeometry(Math.min(ast.rx, ast.rz) * 0.94, ast.keelDepth, 18, 5);
+    const kPos = keelGeo.attributes.position;
+    for (let i = 0; i < kPos.count; i++) {
+      const vx = kPos.getX(i), vy = kPos.getY(i), vz = kPos.getZ(i);
+      const rad = Math.hypot(vx, vz);
+      if (rad > 1.2) {
+        const crag = 0.82 + 0.3 * Math.abs(Math.sin(vx * 0.17 + vz * 0.13 + ast.seed)) * Math.cos(vy * 0.19 + ast.seed);
+        kPos.setX(i, vx * crag);
+        kPos.setZ(i, vz * crag);
+        kPos.setY(i, vy + Math.sin(vx * 0.21 - vz * 0.15) * 1.4);
+      }
+    }
+    keelGeo.computeVertexNormals();
     keelGeo.rotateX(Math.PI);
     const keel = new THREE.Mesh(keelGeo, sideMat);
     keel.position.set(ast.x, ast.topY - ast.slabThickness - ast.keelDepth * 0.48, ast.z);
     keel.scale.set(ast.rx / Math.min(ast.rx, ast.rz), 1, ast.rz / Math.min(ast.rx, ast.rz));
+    keel.receiveShadow = true;
     group.add(keel);
+
+    // Rugged rocky edge boulders around the flat mesa rim for genuine natural silhouette
+    for (let i = 0; i < ast.poly.length; i++) {
+      const pt = ast.poly[i];
+      const next = ast.poly[(i + 1) % ast.poly.length];
+      const mx = (pt.x + next.x) * 0.5;
+      const mz = (pt.z + next.z) * 0.5;
+      const b = new THREE.Mesh(new THREE.DodecahedronGeometry(2.6 + (i % 3) * 1.1, 0), sideMat);
+      b.scale.set(1.4, 0.75, 1.1);
+      b.position.set(mx, ast.topY - 2.2 - (i % 2) * 1.6, mz);
+      b.rotation.set(i * 0.5, i * 1.1, i * 0.3);
+      group.add(b);
+    }
 
     // Glowing rim beacon pylons with additive glow halos
     const accentColor = new THREE.Color(ast.biome.accentHex);
