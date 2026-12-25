@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>STARFALL EVA 3D — Over-the-Shoulder Space Combat</title>
-  <link rel="stylesheet" href="style.css?v=2.1" />
+  <link rel="stylesheet" href="style.css?v=3.0" />
 </head>
 <body>
   <div id="game-root">
@@ -16,7 +16,7 @@
     <!-- Title Screen Overlay (live 3D camera orbits behind it!) -->
     <div id="title-overlay" class="overlay">
       <div class="title-card">
-        <div class="eyebrow">SECTOR 07 // v2.1 • 1ST &amp; 3RD PERSON</div>
+        <div class="eyebrow">SECTOR 07 // v3.0 • REAL 3D MODELS + BLOOM</div>
         <h1 class="game-title">STARFALL <span>EVA</span> <em>3D</em></h1>
         <p class="subtitle">
           Pilot <strong>VANGUARD-01</strong> through sunlit flat asteroid mesas. Its weak twin lasers
@@ -243,14 +243,22 @@
     </div>
   </div>
 
-  <!-- Local Three.js (100% offline, works on file://) -->
+  <!-- Local Three.js + Post-Processing Bloom + GLTF Loader (100% offline/GitHub Pages ready) -->
   <script src="vendor/three.min.js"></script>
-  <script src="src/audio.js?v=2.1"></script>
-  <script src="src/textures.js?v=2.1"></script>
-  <script src="src/weapons.js?v=2.1"></script>
-  <script src="src/models.js?v=2.1"></script>
-  <script src="src/world.js?v=2.1"></script>
-  <script src="src/ui.js?v=2.1"></script>
-  <script src="src/game.js?v=2.1"></script>
+  <script src="vendor/CopyShader.js"></script>
+  <script src="vendor/LuminosityHighPassShader.js"></script>
+  <script src="vendor/EffectComposer.js"></script>
+  <script src="vendor/ShaderPass.js"></script>
+  <script src="vendor/RenderPass.js"></script>
+  <script src="vendor/UnrealBloomPass.js"></script>
+  <script src="vendor/GLTFLoader.js"></script>
+  <script src="src/audio.js?v=3.0"></script>
+  <script src="src/textures.js?v=3.0"></script>
+  <script src="src/weapons.js?v=3.0"></script>
+  <script src="src/models.js?v=3.0"></script>
+  <script src="src/assets.js?v=3.0"></script>
+  <script src="src/world.js?v=3.0"></script>
+  <script src="src/ui.js?v=3.0"></script>
+  <script src="src/game.js?v=3.0"></script>
 </body>
 </html>

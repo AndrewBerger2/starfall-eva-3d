@@ -7,6 +7,7 @@ window.Starfall3D = window.Starfall3D || {};
   const World = window.Starfall3D.World;
   const UI = window.Starfall3D.UI;
   const Tex = window.Starfall3D.Textures;
+  const Assets = window.Starfall3D.Assets;
 
   const glCanvas = document.getElementById("gl-canvas");
   const ovCanvas = document.getElementById("overlay-canvas");
@@ -18,15 +19,33 @@ window.Starfall3D = window.Starfall3D || {};
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputEncoding = THREE.sRGBEncoding;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.12;
+  renderer.toneMappingExposure = 1.08;
 
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(0x050916, 0.00068);
-  // Procedural space reflection map for real-time metallic & visor highlights!
   scene.environment = Tex.buildEnvMap(renderer);
 
   const camera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 0.15, 4200);
   scene.add(camera);
+
+  // Real Post-Processing Bloom Composer (UnrealBloomPass!)
+  let composer = null;
+  let bloomPass = null;
+  if (typeof THREE.EffectComposer !== "undefined" && typeof THREE.UnrealBloomPass !== "undefined") {
+    try {
+      composer = new THREE.EffectComposer(renderer);
+      composer.addPass(new THREE.RenderPass(scene, camera));
+      bloomPass = new THREE.UnrealBloomPass(
+        new THREE.Vector2(window.innerWidth, window.innerHeight),
+        0.42, // strength
+        0.55, // radius
+        0.78  // threshold — only bright emissives bloom!
+      );
+      composer.addPass(bloomPass);
+    } catch (_) {
+      composer = null;
+    }
+  }
 
   // 1st-Person Cockpit & EVA Weapon Viewmodel Rigs (attached to camera!)
   const cockpitRig = Models.createCockpitRig();
@@ -201,6 +220,13 @@ window.Starfall3D = window.Starfall3D || {};
     };
 
     equipWeaponMesh(0);
+    // Apply any already-loaded GLB models on restart!
+    if (Assets) {
+      ["ship", "astronaut", "drone", "boss", "gunPulse", "gunHeavy"].forEach((k) => {
+        const a = Assets.get(k);
+        if (a) applyGLBModel(k, a);
+      });
+    }
     resolvePings();
   }
 
@@ -240,6 +266,8 @@ window.Starfall3D = window.Starfall3D || {};
     width = window.innerWidth;
     height = window.innerHeight;
     renderer.setSize(width, height, false);
+    if (composer) composer.setSize(width, height);
+    if (bloomPass) bloomPass.setSize(width, height);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
 
@@ -247,6 +275,85 @@ window.Starfall3D = window.Starfall3D || {};
     ovCanvas.width = Math.floor(width * dpr);
     ovCanvas.height = Math.floor(height * dpr);
     ovCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  // Hot-swap real sculpted CC0 .glb models when loaded!
+  function applyGLBModel(key, asset) {
+    if (!asset || !state) return;
+    if (key === "ship" && shipModel && !shipModel.hasGLB) {
+      shipModel.hasGLB = true;
+      // Keep thrusters, muzzles, nav lights, and shield shell; swap hull geometry
+      const keep = new Set([shipModel.muzzleLeft, shipModel.muzzleRight, shipModel.engLight, shipModel.shieldShell, ...shipModel.flames, ...shipModel.glowSprites]);
+      shipModel.group.children.slice().forEach((c) => {
+        if (!keep.has(c) && !(c.isSprite)) shipModel.group.remove(c);
+      });
+      const hull = asset.scene.clone();
+      shipModel.group.add(hull);
+    } else if (key === "astronaut" && astroModel && !astroModel.hasGLB) {
+      astroModel.hasGLB = true;
+      // Hide procedural body while keeping weaponMount, grappleNode, jetFlames, and shieldShell
+      astroModel.bodyTilt.children.slice().forEach((c) => {
+        if (c !== astroModel.armR && c !== astroModel.armL && !astroModel.jetFlames.includes(c) && !astroModel.jetHalos.includes(c)) {
+          c.visible = false;
+        }
+      });
+      const model = asset.scene.clone();
+      astroModel.bodyTilt.add(model);
+      astroModel.glbModel = model;
+    } else if (key === "drone") {
+      world.enemies.forEach((en) => {
+        if (en.type !== "drone" || en.hasGLB) return;
+        en.hasGLB = true;
+        en.model.group.clear();
+        const dMesh = asset.scene.clone();
+        en.model.group.add(dMesh);
+        en.model.group.traverse((o) => {
+          if (o.isMesh) { o.userData = { pickKind: "enemy", refId: en.id }; world.pickables.push(o); }
+        });
+      });
+    } else if (key === "boss") {
+      world.enemies.forEach((en) => {
+        if (en.type !== "boss" || en.hasGLB) return;
+        en.hasGLB = true;
+        const keepHalo = en.model.halo;
+        en.model.group.clear();
+        const bMesh = asset.scene.clone();
+        en.model.group.add(bMesh);
+        if (keepHalo) { keepHalo.position.y = 5.4; en.model.group.add(keepHalo); }
+        en.model.group.traverse((o) => {
+          if (o.isMesh) { o.userData = { pickKind: "enemy", refId: en.id }; world.pickables.push(o); }
+        });
+      });
+    } else if (key === "gunPulse" && fpRig.weaponMeshes.pulse && !fpRig.weaponMeshes.pulse.hasGLB) {
+      const mObj = fpRig.weaponMeshes.pulse;
+      mObj.hasGLB = true;
+      mObj.mesh.clear();
+      const gClone = asset.scene.clone();
+      gClone.scale.setScalar(1.0);
+      mObj.mesh.add(gClone);
+      mObj.mesh.add(mObj.muzzle);
+    } else if (key === "gunHeavy" && fpRig.weaponMeshes.shotgun && !fpRig.weaponMeshes.shotgun.hasGLB) {
+      const mObj = fpRig.weaponMeshes.shotgun;
+      mObj.hasGLB = true;
+      mObj.mesh.clear();
+      const gClone = asset.scene.clone();
+      gClone.scale.setScalar(1.0);
+      mObj.mesh.add(gClone);
+      mObj.mesh.add(mObj.muzzle);
+    }
+  }
+
+  const scorchGeo = new THREE.CircleGeometry(1, 16);
+  scorchGeo.rotateX(-Math.PI / 2);
+  const scorchMatBase = new THREE.MeshBasicMaterial({ color: 0x0b0d14, transparent: true, opacity: 0.58, depthWrite: false });
+  function spawnScorch(x, y, z, r = 2.6) {
+    const ast = world.asteroids.find((a) => World.pointInPolyXZ(x, z, a.poly) && Math.abs(y - a.topY) < 6);
+    if (!ast) return;
+    const m = new THREE.Mesh(scorchGeo, scorchMatBase.clone());
+    m.position.set(x, ast.topY + 0.14, z);
+    m.scale.setScalar(r);
+    scene.add(m);
+    state.particles.push({ mesh: m, decal: true, life: 9.0, maxLife: 9.0 });
   }
 
   function requestLock() {
@@ -823,6 +930,7 @@ window.Starfall3D = window.Starfall3D || {};
     state.shake = Math.max(state.shake, radius > 14 ? 0.9 : 0.45);
     spawnShockwave(x, y, z, radius, colorHex, 0.38);
     spawnBurst(x, y, z, 22, colorHex, 28, 0.85, 0.55);
+    spawnScorch(x, y, z, Math.max(2.8, radius * 0.35));
     world.enemies.forEach((en) => {
       if (!en.alive) return;
       const d = Math.hypot(en.x - x, en.y + 2 - y, en.z - z);
@@ -1191,6 +1299,16 @@ window.Starfall3D = window.Starfall3D || {};
     });
     shipModel.engLight.intensity = boost ? 3.2 : moving ? 2.0 : 1.0;
 
+    // Engine plasma contrails streaming behind VANGUARD-01!
+    if ((moving || boost) && Math.random() < (boost ? 0.85 : 0.42)) {
+      const trailCol = boost ? 0xffbe4d : 0x4de1ff;
+      [-1.1, 1.1].forEach((ox) => {
+        const tp = new THREE.Vector3(ox, -0.05, 4.4);
+        shipModel.group.localToWorld(tp);
+        spawnBurst(tp.x, tp.y, tp.z, 1, trailCol, 2.5, boost ? 0.52 : 0.34, boost ? 0.55 : 0.36);
+      });
+    }
+
     if (s.shieldDelay > 0) s.shieldDelay -= dt;
     else s.shield = Math.min(s.maxShield, s.shield + 18 * dt);
     if (s.shieldHit > 0) s.shieldHit = Math.max(0, s.shieldHit - 3.5 * dt);
@@ -1247,6 +1365,7 @@ window.Starfall3D = window.Starfall3D || {};
         if (p.stepTimer <= 0) {
           p.stepTimer = jetBoost ? 0.25 : 0.36;
           Audio.step();
+          spawnBurst(p.x, p.y + 0.15, p.z, 2, 0x9aaec4, 4.5, 0.26, 0.38); // Rock dust puff!
         }
       }
       Audio.setThruster(jetBoost ? 0.55 : 0);
@@ -1409,6 +1528,12 @@ window.Starfall3D = window.Starfall3D || {};
         }
 
         en.fireCd -= dt;
+        // Laser-sight telegraph before Bastion Turrets & WARDEN-IX fire!
+        if ((en.type === "turret" || en.type === "boss") && en.fireCd > 0 && en.fireCd < 0.32 && Math.random() < 0.45) {
+          const ts = new THREE.Vector3(en.x, en.y + (en.type === "boss" ? 4.8 : 2.2), en.z);
+          const te = new THREE.Vector3(tgt.x, tgt.y + 1.5, tgt.z);
+          spawnBeam(ts, te, 0xff2b4f, 0.055, 0.06);
+        }
         if (en.fireCd <= 0) {
           const start = new THREE.Vector3(en.x, en.y + (en.type === "boss" ? 4.8 : 2.2), en.z);
           const aimV = new THREE.Vector3(tgt.x - start.x, tgt.y + 1.5 - start.y, tgt.z - start.z).normalize();
@@ -1604,6 +1729,8 @@ window.Starfall3D = window.Starfall3D || {};
       if (p.ring) {
         p.mesh.scale.setScalar(1 + (p.maxR - 1) * (1 - t));
         p.mesh.material.opacity = t * 0.5;
+      } else if (p.decal) {
+        p.mesh.material.opacity = t * 0.55;
       } else {
         p.mesh.position.x += p.vx * dt;
         p.mesh.position.y += p.vy * dt;
@@ -1689,7 +1816,8 @@ window.Starfall3D = window.Starfall3D || {};
     lastNow = now;
     if (state) {
       update(dt);
-      renderer.render(scene, camera);
+      if (composer) composer.render();
+      else renderer.render(scene, camera);
       if (running) UI.drawOverlay(ovCtx, width, height, state, camera, time);
       else ovCtx.clearRect(0, 0, width, height);
     }
@@ -1827,6 +1955,7 @@ window.Starfall3D = window.Starfall3D || {};
 
   resize();
   buildGame();
+  if (Assets) Assets.loadAll(applyGLBModel);
   UI.showTitle(true);
   lastNow = performance.now();
   requestAnimationFrame(loop);

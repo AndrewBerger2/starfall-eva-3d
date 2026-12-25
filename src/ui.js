@@ -347,6 +347,34 @@ window.Starfall3D = window.Starfall3D || {};
       ctx.restore();
     }
 
+    // Tactical 3D-projected enemy mini HP & armor bars!
+    const camDirE = new THREE.Vector3();
+    camera.getWorldDirection(camDirE);
+    const entOrigin = state.mode === "ship" ? state.ship : state.player;
+    for (const en of state.world.enemies) {
+      if (!en.alive || en.type === "boss") continue;
+      if (en.hp >= en.maxHp && en.armor < 0.5 && en.stunTimer <= 0) continue;
+      const dist = Math.hypot(en.x - entOrigin.x, en.y - entOrigin.y, en.z - entOrigin.z);
+      if (dist > 145) continue;
+      projVec.set(en.x, en.y + en.r + 3.2, en.z);
+      if (projVec.clone().sub(camera.position).dot(camDirE) < 0) continue;
+      projVec.project(camera);
+      if (projVec.z > 1) continue;
+      const sx = (projVec.x * 0.5 + 0.5) * w;
+      const sy = (-projVec.y * 0.5 + 0.5) * h;
+      const bw = Math.max(32, Math.min(64, 2400 / Math.max(20, dist)));
+      ctx.fillStyle = "rgba(4,8,16,0.78)";
+      ctx.fillRect(sx - bw / 2, sy, bw, 5);
+      ctx.fillStyle = en.stunTimer > 0 ? "#5effb2" : en.armor > 0.5 ? "#ffbe4d" : "#ff5d73";
+      ctx.fillRect(sx - bw / 2, sy, bw * Math.max(0, en.hp / en.maxHp), 5);
+      if (en.armor > 0.5) {
+        ctx.font = "700 9px 'JetBrains Mono', monospace";
+        ctx.fillStyle = "#ffbe4d";
+        ctx.textAlign = "center";
+        ctx.fillText(en.stunTimer > 0 ? "STUNNED" : "ARMORED", sx, sy - 4);
+      }
+    }
+
     // Floating damage numbers projected from 3D world!
     ctx.font = "700 13px 'JetBrains Mono', monospace";
     ctx.textAlign = "center";
