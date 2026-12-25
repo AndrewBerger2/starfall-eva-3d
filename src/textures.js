@@ -18,7 +18,7 @@ window.Starfall3D = window.Starfall3D || {};
     return c;
   }
 
-  // Deep space nebula equirectangular skybox texture (higher contrast & richer color bands)
+  // Spellbreak-inspired painterly sunset-aurora cosmic nebula skybox!
   function skyTexture() {
     if (cache.sky) return cache.sky;
     const c = makeCanvas(2048, 1024);
@@ -26,29 +26,29 @@ window.Starfall3D = window.Starfall3D || {};
     const r = rng(4242);
 
     const bg = g.createLinearGradient(0, 0, 0, 1024);
-    bg.addColorStop(0, "#02040a");
-    bg.addColorStop(0.32, "#040917");
-    bg.addColorStop(0.5, "#0b132b");
-    bg.addColorStop(0.68, "#050b1b");
-    bg.addColorStop(1, "#010308");
+    bg.addColorStop(0, "#0b0f26");
+    bg.addColorStop(0.28, "#181d48");
+    bg.addColorStop(0.5, "#2b2154");
+    bg.addColorStop(0.68, "#172c4e");
+    bg.addColorStop(1, "#090f22");
     g.fillStyle = bg;
     g.fillRect(0, 0, 2048, 1024);
 
-    // Rich Milky Way dust & ionized gas clouds
+    // Sweeping painterly aurora & sunset gas bands
     g.save();
     g.translate(1024, 512);
-    g.rotate(-0.24);
+    g.rotate(-0.2);
     const palette = [
-      "rgba(38, 118, 224, 0.16)",
-      "rgba(148, 68, 208, 0.14)",
-      "rgba(24, 178, 198, 0.13)",
-      "rgba(224, 96, 128, 0.10)",
-      "rgba(255, 196, 116, 0.08)"
+      "rgba(42, 208, 224, 0.22)",
+      "rgba(164, 88, 245, 0.20)",
+      "rgba(255, 134, 96, 0.17)",
+      "rgba(255, 198, 108, 0.15)",
+      "rgba(72, 148, 255, 0.18)"
     ];
-    for (let i = 0; i < 64; i++) {
-      const x = (r() - 0.5) * 2500;
-      const y = (r() - 0.5) * 380;
-      const rad = 110 + r() * 310;
+    for (let i = 0; i < 74; i++) {
+      const x = (r() - 0.5) * 2600;
+      const y = (r() - 0.5) * 440;
+      const rad = 120 + r() * 320;
       const grad = g.createRadialGradient(x, y, 8, x, y, rad);
       grad.addColorStop(0, palette[Math.floor(r() * palette.length)]);
       grad.addColorStop(1, "rgba(0,0,0,0)");
@@ -57,34 +57,22 @@ window.Starfall3D = window.Starfall3D || {};
       g.arc(x, y, rad, 0, Math.PI * 2);
       g.fill();
     }
-    for (let i = 0; i < 24; i++) {
-      const x = (r() - 0.5) * 1600;
-      const y = (r() - 0.5) * 120;
-      const rad = 60 + r() * 140;
-      const grad = g.createRadialGradient(x, y, 4, x, y, rad);
-      grad.addColorStop(0, "rgba(215, 232, 255, 0.09)");
-      grad.addColorStop(1, "rgba(0,0,0,0)");
-      g.fillStyle = grad;
-      g.beginPath();
-      g.arc(x, y, rad, 0, Math.PI * 2);
-      g.fill();
-    }
     g.restore();
 
-    // Dense crisp starfield with color temperature variation
-    for (let i = 0; i < 5600; i++) {
+    // Stylized glowing stars
+    for (let i = 0; i < 4200; i++) {
       const x = r() * 2048;
       const y = r() * 1024;
-      const sz = r() < 0.91 ? 0.55 + r() * 1.05 : 1.45 + r() * 1.75;
-      const alpha = 0.35 + r() * 0.65;
+      const sz = r() < 0.9 ? 0.7 + r() * 1.1 : 1.7 + r() * 2.0;
+      const alpha = 0.4 + r() * 0.6;
       g.fillStyle =
-        r() < 0.2
-          ? `rgba(148,212,255,${alpha})`
-          : r() < 0.32
-          ? `rgba(255,222,168,${alpha})`
-          : r() < 0.38
-          ? `rgba(255,178,195,${alpha})`
-          : `rgba(244,248,255,${alpha})`;
+        r() < 0.22
+          ? `rgba(128,242,255,${alpha})`
+          : r() < 0.36
+          ? `rgba(255,222,150,${alpha})`
+          : r() < 0.45
+          ? `rgba(255,156,210,${alpha})`
+          : `rgba(248,250,255,${alpha})`;
       g.beginPath();
       g.arc(x, y, sz, 0, Math.PI * 2);
       g.fill();
@@ -566,6 +554,82 @@ window.Starfall3D = window.Starfall3D || {};
     });
   }
 
+  // Spellbreak-style shimmering holographic Hangar Force-Field Curtain shader!
+  function createHangarFieldMaterial(colorHex = 0x3ee8ff) {
+    return new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Color(colorHex) },
+        uTime: { value: 0.0 }
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColor;
+        uniform float uTime;
+        varying vec2 vUv;
+        void main() {
+          float scan = 0.5 + 0.5 * sin(vUv.y * 78.0 - uTime * 3.8);
+          float gx = smoothstep(0.9, 0.99, abs(sin(vUv.x * 36.0)));
+          float gy = smoothstep(0.9, 0.99, abs(sin(vUv.y * 18.0)));
+          float edge = smoothstep(0.42, 0.5, abs(vUv.x - 0.5)) + smoothstep(0.4, 0.5, abs(vUv.y - 0.5));
+          float a = 0.09 + scan * 0.06 + (gx + gy) * 0.1 + edge * 0.35;
+          gl_FragColor = vec4(uColor * (1.15 + edge * 0.8), clamp(a, 0.0, 0.55));
+        }
+      `,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+  }
+
+  // Spellbreak-style Toon/Cel + Luminous Rim-Light Shader (vibrant, crisp, ultra-light!)
+  function createToonMaterial(baseHex, rimHex = 0x58e2ff, shadowHex = 0x262148) {
+    return new THREE.ShaderMaterial({
+      uniforms: {
+        uBase: { value: new THREE.Color(baseHex) },
+        uShadow: { value: new THREE.Color(shadowHex) },
+        uRim: { value: new THREE.Color(rimHex) },
+        uLightDir: { value: new THREE.Vector3(-0.6, 0.68, -0.42).normalize() }
+      },
+      vertexShader: `
+        varying vec3 vNormalW;
+        varying vec3 vViewW;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vNormalW = normalize(mat3(modelMatrix) * normal);
+          vViewW = normalize(cameraPosition - wp.xyz);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uBase;
+        uniform vec3 uShadow;
+        uniform vec3 uRim;
+        uniform vec3 uLightDir;
+        varying vec3 vNormalW;
+        varying vec3 vViewW;
+        void main() {
+          float ndl = dot(normalize(vNormalW), normalize(uLightDir));
+          // Clean 3-band Spellbreak cel ramp!
+          float band = ndl > 0.45 ? 1.08 : (ndl > 0.02 ? 0.72 : 0.0);
+          vec3 col = mix(uShadow, uBase * 1.15, band);
+          // Warm highlight sheen on sunlit flat tops
+          if (ndl > 0.62) col += vec3(0.14, 0.1, 0.05);
+          // Crisp luminous sky rim-light
+          float rim = pow(max(0.0, 1.0 - max(0.0, dot(normalize(vNormalW), normalize(vViewW)))), 3.0);
+          col += uRim * rim * 0.55;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    });
+  }
+
   window.Starfall3D.Textures = {
     skyTexture,
     buildEnvMap,
@@ -579,6 +643,8 @@ window.Starfall3D = window.Starfall3D || {};
     crateTexture,
     glowSprite,
     createAtmosphereMaterial,
-    createShieldMaterial
+    createShieldMaterial,
+    createHangarFieldMaterial,
+    createToonMaterial
   };
 })();

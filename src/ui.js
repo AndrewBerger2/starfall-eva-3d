@@ -15,7 +15,8 @@ window.Starfall3D = window.Starfall3D || {};
       "mode-badge", "mode-label", "hp-label", "hp-fill", "hp-val",
       "shield-fill", "shield-val", "aux-label", "fuel-fill", "fuel-val",
       "surface-pill", "salvage-val", "sectors-val", "ping-count-val",
-      "hud-cam-btn", "hud-ping-btn", "hud-menu-btn", "hud-mute-btn",
+      "hud-arsenal-btn", "hud-cam-btn", "hud-ping-btn", "hud-menu-btn", "hud-mute-btn",
+      "arsenal-menu", "btn-repair-all", "btn-close-arsenal", "rig-grid", "arsenal-weapons", "accent-swatches",
       "visor-overlay", "damage-vignette",
       "ping-banner", "ping-banner-text",
       "boss-bar", "boss-fill",
@@ -40,6 +41,9 @@ window.Starfall3D = window.Starfall3D || {};
     });
 
     el["btn-start"].addEventListener("click", () => callbacks.onStart && callbacks.onStart());
+    el["hud-arsenal-btn"].addEventListener("click", (e) => { e.stopPropagation(); callbacks.onToggleArsenal && callbacks.onToggleArsenal(true); });
+    el["btn-close-arsenal"].addEventListener("click", () => callbacks.onToggleArsenal && callbacks.onToggleArsenal(false));
+    el["btn-repair-all"].addEventListener("click", () => callbacks.onRepairAll && callbacks.onRepairAll());
     el["hud-cam-btn"].addEventListener("click", (e) => { e.stopPropagation(); callbacks.onToggleCam && callbacks.onToggleCam(); });
     el["hud-ping-btn"].addEventListener("click", (e) => { e.stopPropagation(); callbacks.onPing && callbacks.onPing(); });
     el["hud-menu-btn"].addEventListener("click", (e) => { e.stopPropagation(); callbacks.onTogglePingMenu && callbacks.onTogglePingMenu(true); });
@@ -158,9 +162,14 @@ window.Starfall3D = window.Starfall3D || {};
 
     if (inShip) {
       el["surface-pill"].className = "surface-pill";
-      el["surface-pill"].textContent = state.nearAsteroid
+      el["surface-pill"].textContent = state.inCarrier
+        ? "AEGIS-01 HANGAR BAY • FLY OUT [-Z]"
+        : state.nearAsteroid
         ? `NEAR ${state.nearAsteroid.name.toUpperCase()} — [E] EXIT`
         : "OPEN SPACE FLIGHT";
+    } else if (state.inCarrier) {
+      el["surface-pill"].className = "surface-pill grounded";
+      el["surface-pill"].textContent = state.onBridge ? "AEGIS-01 COMMAND BRIDGE" : "AEGIS-01 HANGAR • [L] ARSENAL";
     } else if (state.player.groundedOn) {
       el["surface-pill"].className = "surface-pill grounded";
       el["surface-pill"].textContent = `MAG-BOOTS: ${state.player.groundedOn.name.toUpperCase()}`;
@@ -278,6 +287,36 @@ window.Starfall3D = window.Starfall3D || {};
       if (lastWheelIdx !== -1) window.Starfall3D.Audio.wheelTick();
       lastWheelIdx = selIdx;
     }
+  }
+
+  // ---- L: Arsenal / Loadout Menu ----
+  function showArsenalMenu(show) { el["arsenal-menu"].classList.toggle("hidden", !show); }
+  function isArsenalMenuOpen() { return !el["arsenal-menu"].classList.contains("hidden"); }
+
+  function renderArsenalMenu(rigs, activeRigId, weaponIdx, accents, activeAccentHex) {
+    el["rig-grid"].innerHTML = rigs.map((r) => `
+      <button class="rig-card ${r.id === activeRigId ? "active" : ""}" data-rig="${r.id}">
+        <div class="rig-title">${esc(r.name)}</div>
+        <div class="rig-perk">${esc(r.perk)}</div>
+      </button>`).join("");
+    el["rig-grid"].querySelectorAll(".rig-card").forEach((btn) => {
+      btn.addEventListener("click", () => callbacks.onSelectRig && callbacks.onSelectRig(btn.dataset.rig));
+    });
+
+    const weapons = window.Starfall3D.Weapons.EVA_WEAPONS;
+    el["arsenal-weapons"].innerHTML = weapons.map((w, i) => `
+      <button class="aw-btn ${i === weaponIdx ? "active" : ""}" data-w="${i}" style="color:${i === weaponIdx ? "#fff" : w.color}">
+        ${w.icon} ${esc(w.short)}
+      </button>`).join("");
+    el["arsenal-weapons"].querySelectorAll(".aw-btn").forEach((btn) => {
+      btn.addEventListener("click", () => callbacks.onSelectWeapon && callbacks.onSelectWeapon(parseInt(btn.dataset.w, 10)));
+    });
+
+    el["accent-swatches"].innerHTML = accents.map((a) => `
+      <button class="swatch-btn ${a.hex === activeAccentHex ? "active" : ""}" title="${esc(a.name)}" data-hex="${a.hex}" style="background:${a.hex}"></button>`).join("");
+    el["accent-swatches"].querySelectorAll(".swatch-btn").forEach((btn) => {
+      btn.addEventListener("click", () => callbacks.onSelectAccent && callbacks.onSelectAccent(btn.dataset.hex));
+    });
   }
 
   // ---- B: Ping Menu ----
@@ -546,6 +585,7 @@ window.Starfall3D = window.Starfall3D || {};
 
   window.Starfall3D.UI = {
     init, showTitle, setLockHint, triggerHitmarker, pulseRecoil, toast, showEndOverlay,
-    updateHUD, showWeaponWheel, renderWeaponWheel, showPingMenu, isPingMenuOpen, renderPingMenu, drawOverlay
+    updateHUD, showWeaponWheel, renderWeaponWheel, showPingMenu, isPingMenuOpen, renderPingMenu,
+    showArsenalMenu, isArsenalMenuOpen, renderArsenalMenu, drawOverlay
   };
 })();

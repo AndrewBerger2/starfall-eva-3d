@@ -7,7 +7,22 @@ window.Starfall3D = window.Starfall3D || {};
   const World = window.Starfall3D.World;
   const UI = window.Starfall3D.UI;
   const Tex = window.Starfall3D.Textures;
+  const Carrier = window.Starfall3D.Carrier;
   const Assets = window.Starfall3D.Assets;
+
+  const SUIT_RIGS = [
+    { id: "vanguard", name: "VANGUARD RIG", perk: "Balanced hull, shield & thrusters", hp: 120, sh: 80, fuelMult: 1.0, blastMult: 1.0, w: 0 },
+    { id: "breacher", name: "BREACHER RIG", perk: "+50% Shield • Breach Shotgun", hp: 130, sh: 130, fuelMult: 1.0, blastMult: 1.05, w: 1 },
+    { id: "tempest", name: "TEMPEST RIG", perk: "+60% Jetpack Efficiency • Rail Lance", hp: 115, sh: 95, fuelMult: 0.4, blastMult: 1.0, w: 2 },
+    { id: "pyroclast", name: "PYROCLAST RIG", perk: "+40% Hull • +30% AoE Blast • Nova", hp: 170, sh: 90, fuelMult: 0.9, blastMult: 1.3, w: 3 }
+  ];
+  const SUIT_ACCENTS = [
+    { name: "Cyan Core", hex: "#4de1ff" },
+    { name: "Solar Gold", hex: "#ffbe4d" },
+    { name: "Emerald Arc", hex: "#4effa3" },
+    { name: "Crimson Nova", hex: "#ff5d73" },
+    { name: "Void Violet", hex: "#c494ff" }
+  ];
 
   const glCanvas = document.getElementById("gl-canvas");
   const ovCanvas = document.getElementById("overlay-canvas");
@@ -122,6 +137,7 @@ window.Starfall3D = window.Starfall3D || {};
 
   let state = null;
   let world = null;
+  let carrier = null;
   let shipModel = null;
   let astroModel = null;
 
@@ -135,24 +151,36 @@ window.Starfall3D = window.Starfall3D || {};
     }
 
     world = World.buildWorld(scene);
+    carrier = Carrier.buildCarrier(scene);
+    const spShip = carrier.shipSpawnWorld;
+    const spEva = carrier.evaSpawnWorld;
+
     shipModel = Models.createShip();
-    shipModel.group.position.set(0, 8, 22);
+    shipModel.group.position.set(spShip.x, spShip.y, spShip.z);
     scene.add(shipModel.group);
 
     astroModel = Models.createAstronaut();
-    astroModel.group.visible = false;
+    astroModel.group.position.set(spEva.x, spEva.y, spEva.z);
+    astroModel.group.visible = true;
     scene.add(astroModel.group);
 
     const ammo = {};
     Weapons.EVA_WEAPONS.forEach((w) => (ammo[w.id] = w.maxAmmo));
 
+    // Start ON FOOT inside the AEGIS-01 Carrier Hangar overlooking your fighter & launch bay!
     state = {
       world,
-      mode: "ship", // "ship" | "eva"
-      cameraMode: "third", // "third" | "first"
+      mode: "eva", // Start on the Carrier deck so you can walk around & pick your arsenal!
+      cameraMode: "third",
+      rigId: "vanguard",
+      accentHex: "#4de1ff",
+      fuelDrainMult: 1.0,
+      blastMult: 1.0,
+      inCarrier: true,
+      onBridge: false,
       damageFlash: 0,
-      yaw: 0.25,
-      pitch: -0.06,
+      yaw: -0.18,
+      pitch: 0.04,
       shipRoll: 0,
       shake: 0,
       hitstop: 0,
@@ -178,11 +206,20 @@ window.Starfall3D = window.Starfall3D || {};
           icon: "▲",
           color: "#4de1ff",
           locked: true
+        },
+        {
+          id: "aegis_carrier",
+          refType: "carrier",
+          name: "AEGIS-01 Carrier",
+          short: "CARRIER",
+          category: "Mothership",
+          icon: "⌂",
+          color: "#4effa3"
         }
       ],
       resolvedPings: [],
       ship: {
-        x: 0, y: 8, z: 22,
+        x: spShip.x, y: spShip.y, z: spShip.z,
         vx: 0, vy: 0, vz: 0,
         r: 5.2,
         hp: 150, maxHp: 150,
@@ -192,7 +229,7 @@ window.Starfall3D = window.Starfall3D || {};
         thrusting: false, boosting: false
       },
       player: {
-        x: 0, y: 8, z: 22,
+        x: spEva.x, y: spEva.y, z: spEva.z,
         vx: 0, vy: 0, vz: 0,
         r: 1.4,
         hp: 120, maxHp: 120,
@@ -289,6 +326,11 @@ window.Starfall3D = window.Starfall3D || {};
       });
       const hull = asset.scene.clone();
       shipModel.group.add(hull);
+      if (carrier && carrier.wingmanPlaceholder && !carrier.wingmanHasGLB) {
+        carrier.wingmanHasGLB = true;
+        carrier.wingmanPlaceholder.clear();
+        carrier.wingmanPlaceholder.add(asset.scene.clone());
+      }
     } else if (key === "astronaut" && astroModel && !astroModel.hasGLB) {
       astroModel.hasGLB = true;
       // Hide procedural body while keeping weaponMount, grappleNode, jetFlames, and shieldShell
@@ -454,6 +496,9 @@ window.Starfall3D = window.Starfall3D || {};
       if (item.refType === "ship") {
         resolved.push({ ...item, x: state.ship.x, y: state.ship.y, z: state.ship.z, yOff: 5.5, isShip: true });
         kept.push(item);
+      } else if (item.refType === "carrier") {
+        resolved.push({ ...item, x: Carrier.CARRIER.x, y: Carrier.CARRIER.y + 8, z: Carrier.CARRIER.z, yOff: 22 });
+        kept.push(item);
       } else if (item.refType === "asteroid") {
         const a = world.asteroids.find((x) => x.id === item.refId);
         if (a) { resolved.push({ ...item, x: a.x, y: a.topY, z: a.z, yOff: 14 }); kept.push(item); }
@@ -536,7 +581,14 @@ window.Starfall3D = window.Starfall3D || {};
         category: "Starter Ship", icon: "▲", color: "#4de1ff", locked: true, tracked: true,
         x: state.ship.x, y: state.ship.y, z: state.ship.z,
         dist: dist(state.ship.x, state.ship.y, state.ship.z),
-        extra: state.mode === "ship" ? "Piloting now" : "Parked in space"
+        extra: state.mode === "ship" ? "Piloting now" : "Parked"
+      },
+      {
+        id: "aegis_carrier", refType: "carrier", name: "AEGIS-01 Carrier", short: "CARRIER",
+        category: "Mothership", icon: "⌂", color: "#4effa3", tracked: isTrk("aegis_carrier"),
+        x: Carrier.CARRIER.x, y: Carrier.CARRIER.y + 8, z: Carrier.CARRIER.z,
+        dist: dist(Carrier.CARRIER.x, Carrier.CARRIER.y + 8, Carrier.CARRIER.z),
+        extra: "Hangar • Arsenal Bay • Bridge"
       }
     ];
     const boss = world.enemies.find((e) => e.type === "boss" && e.alive);
@@ -648,6 +700,7 @@ window.Starfall3D = window.Starfall3D || {};
 
   function setPingMenuOpen(open) {
     if (open) {
+      if (UI.isArsenalMenuOpen()) setArsenalMenuOpen(false);
       if (state.wheelOpen) closeWeaponWheel(false);
       mouseLeft = false;
       state.aimTargetAtMenuOpen = findAimTrackTarget();
@@ -658,6 +711,55 @@ window.Starfall3D = window.Starfall3D || {};
       state.aimTargetAtMenuOpen = null;
       UI.showPingMenu(false);
     }
+  }
+
+  // ---- L: Arsenal / Loadout Menu ----
+  function refreshArsenalMenu() {
+    UI.renderArsenalMenu(SUIT_RIGS, state.rigId, state.weaponIdx, SUIT_ACCENTS, state.accentHex);
+  }
+  function setArsenalMenuOpen(open) {
+    if (open) {
+      if (UI.isPingMenuOpen()) setPingMenuOpen(false);
+      if (state.wheelOpen) closeWeaponWheel(false);
+      mouseLeft = false;
+      releaseLock();
+      UI.showArsenalMenu(true);
+      refreshArsenalMenu();
+    } else {
+      UI.showArsenalMenu(false);
+    }
+  }
+  function selectRig(rigId) {
+    const r = SUIT_RIGS.find((x) => x.id === rigId);
+    if (!r) return;
+    state.rigId = r.id;
+    state.player.maxHp = r.hp; state.player.hp = r.hp;
+    state.player.maxShield = r.sh; state.player.shield = r.sh;
+    state.fuelDrainMult = r.fuelMult;
+    state.blastMult = r.blastMult;
+    equipWeaponMesh(r.w);
+    Audio.bookmark(true);
+    UI.toast(`Equipped ${r.name}!`, "amber");
+    refreshArsenalMenu();
+  }
+  function selectAccent(hex) {
+    state.accentHex = hex;
+    const c = new THREE.Color(hex);
+    if (astroModel.statusStrip) astroModel.statusStrip.material.color.copy(c);
+    if (astroModel.shieldMat) astroModel.shieldMat.uniforms.uColor.value.copy(c);
+    if (shipModel.shieldMat) shipModel.shieldMat.uniforms.uColor.value.copy(c);
+    Audio.wheelTick();
+    refreshArsenalMenu();
+  }
+  function repairAndRefill() {
+    state.ship.hp = state.ship.maxHp; state.ship.shield = state.ship.maxShield; state.ship.boost = 100;
+    state.player.hp = state.player.maxHp; state.player.shield = state.player.maxShield; state.player.fuel = 100;
+    Weapons.EVA_WEAPONS.forEach((w) => (state.ammo[w.id] = w.maxAmmo));
+    Audio.pickup();
+    UI.toast("Suit, Ship & Arsenal 100% Restored!", "green");
+  }
+  function anyMenuOpen() {
+    return UI.isPingMenuOpen() || UI.isArsenalMenuOpen();
   }
 
   // ---- Weapon Wheel (works inside Pointer Lock!) ----
@@ -926,6 +1028,7 @@ window.Starfall3D = window.Starfall3D || {};
   }
 
   function explode3D(x, y, z, radius, damage, armorMult, colorHex) {
+    radius *= (state.blastMult || 1.0);
     Audio.explosion(radius > 14);
     state.shake = Math.max(state.shake, radius > 14 ? 0.9 : 0.45);
     spawnShockwave(x, y, z, radius, colorHex, 0.38);
@@ -1081,6 +1184,11 @@ window.Starfall3D = window.Starfall3D || {};
 
     // Gentle living world animations
     world.planetGroup.rotation.y = time * 0.004;
+    if (carrier) {
+      carrier.fieldMat.uniforms.uTime.value = time;
+      carrier.holoGlobe.rotation.y = time * 0.6;
+      carrier.armoryRing.rotation.z = time * 1.1;
+    }
     world.asteroids.forEach((a) => {
       if (a.mesh.userData.landmarkSpin) a.mesh.userData.landmarkSpin.rotation.y = time * 0.65;
     });
@@ -1111,15 +1219,15 @@ window.Starfall3D = window.Starfall3D || {};
     });
 
     if (!running) {
-      // Cinematic Title Screen orbit around VANGUARD-01 + Haven Dock + Ringed Planet!
-      const ang = time * 0.16;
-      camera.position.set(Math.sin(ang) * 34, 17 + Math.sin(time * 0.4) * 3, 22 + Math.cos(ang) * 34);
-      camera.lookAt(0, 9, -8);
+      // Dramatic Title Screen framing the AEGIS-01 Carrier Hangar, VANGUARD-01 & Ringed Planet!
+      const ang = Math.sin(time * 0.22) * 0.35;
+      camera.position.set(Math.sin(ang) * 22, 13.5 + Math.sin(time * 0.35) * 1.5, 146);
+      camera.lookAt(0, 7, 68);
       Audio.setThruster(0);
       return;
     }
 
-    if (UI.isPingMenuOpen()) {
+    if (anyMenuOpen()) {
       Audio.setThruster(0);
       return;
     }
@@ -1281,7 +1389,9 @@ window.Starfall3D = window.Starfall3D || {};
     s.y = clamp(s.y + s.vy * dt, -110, 180);
     s.z = clamp(s.z + s.vz * dt, -460, 460);
 
-    // Solid 3D collision with top, cliffs, AND craggy underside of every flat asteroid!
+    // Solid Carrier Hangar Bay bounds + flat asteroid collisions!
+    Carrier.resolveCarrierBounds(s, true);
+    state.inCarrier = Carrier.isInsideCarrierXZ(s.x, s.z, 0) && s.y < 32;
     if (resolveMesaCollisions(s, 5.2, 4.4, true) && Math.hypot(s.vx, s.vy, s.vz) > 12) {
       state.shake = Math.max(state.shake, 0.28);
       spawnBurst(s.x, s.y - 1.5, s.z, 5, 0xffd28a, 14, 0.26, 0.2);
@@ -1336,10 +1446,14 @@ window.Starfall3D = window.Starfall3D || {};
     if (keys.KeyC || keys.ControlLeft) u -= 1;
     const movingXZ = f !== 0 || r !== 0;
 
-    // Detect if over a flat asteroid slab
+    // Detect if standing inside AEGIS-01 Carrier Hangar/Bridge OR on a flat asteroid slab!
+    const carrierFloor = Carrier.getCarrierFloorY(p.x, p.z);
+    const onCarrier = carrierFloor !== null && p.y <= carrierFloor + 1.4 && p.vy <= 2.5 && p.y < 26;
+    state.inCarrier = Carrier.isInsideCarrierXZ(p.x, p.z, 0) && p.y < 28;
+    state.onBridge = state.inCarrier && (p.z - Carrier.CARRIER.z) >= Carrier.CARRIER.bridgeZStart - 1;
     const overAst = world.asteroids.find((a) => World.pointInPolyXZ(p.x, p.z, a.poly));
-    const grounded = overAst && Math.abs(p.y - overAst.topY) < 1.35 && p.vy <= 2.5;
-    p.groundedOn = grounded ? overAst : null;
+    const grounded = onCarrier || (overAst && Math.abs(p.y - overAst.topY) < 1.35 && p.vy <= 2.5);
+    p.groundedOn = onCarrier ? null : (grounded ? overAst : null);
 
     const jetBoost = (keys.ShiftLeft || keys.ShiftRight) && (movingXZ || u !== 0) && p.fuel > 1;
     p.jetting = (!grounded && (u > 0 || jetBoost)) || (grounded && u > 0);
@@ -1352,7 +1466,7 @@ window.Starfall3D = window.Starfall3D || {};
       p.vx += (tx - p.vx) * Math.min(1, 14 * dt);
       p.vz += (tz - p.vz) * Math.min(1, 14 * dt);
       p.vy = 0;
-      p.y = overAst.topY;
+      p.y = onCarrier ? carrierFloor : overAst.topY;
       p.fuel = Math.min(100, p.fuel + (jetBoost ? -18 : 42) * dt);
       if (keys.Space && p.fuel >= 8) {
         p.vy = 24;
@@ -1384,7 +1498,7 @@ window.Starfall3D = window.Starfall3D || {};
       const drag = Math.pow(0.4, dt);
       p.vx *= drag; p.vy *= drag; p.vz *= drag;
 
-      if (jetBoost || u > 0) p.fuel = Math.max(0, p.fuel - 24 * dt);
+      if (jetBoost || u > 0) p.fuel = Math.max(0, p.fuel - 24 * (state.fuelDrainMult || 1.0) * dt);
       else p.fuel = Math.min(100, p.fuel + 16 * dt);
       Audio.setThruster(p.jetting ? 0.72 : movingXZ ? 0.22 : 0);
     }
@@ -1421,6 +1535,10 @@ window.Starfall3D = window.Starfall3D || {};
     p.y = clamp(p.y + p.vy * dt, -110, 180);
     p.z = clamp(p.z + p.vz * dt, -460, 460);
 
+    // Solid Carrier Hangar walls/floor/ramp/Bridge collision!
+    if (Carrier.resolveCarrierBounds(p, false)) {
+      if (state.inCarrier) p.fuel = Math.min(100, p.fuel + 35 * dt);
+    }
     // Solid 3D collision with top, cliff sides, AND underside of every flat asteroid!
     if (resolveMesaCollisions(p, 1.85, 0.0, false)) {
       if (overAst && Math.abs(p.y - overAst.topY) < 0.8 && p.vy <= 0) {
@@ -1801,6 +1919,10 @@ window.Starfall3D = window.Starfall3D || {};
 
   function updatePrompt() {
     if (state.mode === "eva") {
+      if (carrier && Math.hypot(state.player.x - carrier.armoryWorld.x, state.player.z - carrier.armoryWorld.z) <= 13 && state.inCarrier) {
+        state.prompt = `Press <kbd>L</kbd> to open <strong>AEGIS-01 Arsenal &amp; Loadouts</strong>`;
+        return;
+      }
       const d = Math.hypot(state.player.x - state.ship.x, state.player.y - state.ship.y, state.player.z - state.ship.z);
       if (d <= 18) { state.prompt = `Press <kbd>E</kbd> to board <strong>VANGUARD-01</strong>`; return; }
     } else if (state.nearAsteroid) {
@@ -1828,11 +1950,11 @@ window.Starfall3D = window.Starfall3D || {};
   window.addEventListener("resize", resize);
   document.addEventListener("pointerlockchange", () => {
     pointerLocked = document.pointerLockElement === glCanvas;
-    UI.setLockHint(running && !pointerLocked && !UI.isPingMenuOpen());
+    UI.setLockHint(running && !pointerLocked && !anyMenuOpen());
   });
 
   window.addEventListener("mousemove", (e) => {
-    if (!running || UI.isPingMenuOpen()) return;
+    if (!running || anyMenuOpen()) return;
     if (state.wheelOpen) {
       wheelVX = clamp(wheelVX + (e.movementX || 0) * 1.15, -140, 140);
       wheelVY = clamp(wheelVY + (e.movementY || 0) * 1.15, -140, 140);
@@ -1857,7 +1979,7 @@ window.Starfall3D = window.Starfall3D || {};
   });
 
   glCanvas.addEventListener("mousedown", (e) => {
-    if (!running || UI.isPingMenuOpen()) return;
+    if (!running || anyMenuOpen()) return;
     Audio.unlock();
     if (!pointerLocked) { requestLock(); dragLook = true; }
     if (e.button === 0) mouseLeft = true;
@@ -1872,7 +1994,7 @@ window.Starfall3D = window.Starfall3D || {};
   });
   window.addEventListener("contextmenu", (e) => e.preventDefault());
   window.addEventListener("wheel", (e) => {
-    if (!running || UI.isPingMenuOpen() || state.mode !== "eva") return;
+    if (!running || anyMenuOpen() || state.mode !== "eva") return;
     const n = Weapons.EVA_WEAPONS.length;
     equipWeaponMesh((state.weaponIdx + (e.deltaY > 0 ? 1 : -1) + n) % n);
   }, { passive: true });
@@ -1885,12 +2007,14 @@ window.Starfall3D = window.Starfall3D || {};
     if (e.repeat) return;
 
     if (e.code === "KeyB") { e.preventDefault(); setPingMenuOpen(!UI.isPingMenuOpen()); return; }
+    if (e.code === "KeyL" || (e.key && e.key.toLowerCase() === "l")) { e.preventDefault(); setArsenalMenuOpen(!UI.isArsenalMenuOpen()); return; }
     if (e.code === "Escape") {
       if (UI.isPingMenuOpen()) setPingMenuOpen(false);
+      else if (UI.isArsenalMenuOpen()) setArsenalMenuOpen(false);
       else if (state.wheelOpen) closeWeaponWheel(false);
       return;
     }
-    if (UI.isPingMenuOpen()) return;
+    if (anyMenuOpen()) return;
 
     if (e.code === "KeyP" || (e.key && e.key.toLowerCase() === "p")) { e.preventDefault(); triggerPing(); }
     else if (e.code === "KeyV" || (e.key && e.key.toLowerCase() === "v")) { e.preventDefault(); toggleCameraMode(); }
@@ -1928,9 +2052,14 @@ window.Starfall3D = window.Starfall3D || {};
       UI.showTitle(false);
       syncCameraModeVisibility();
       requestLock();
-      UI.toast("Press V to toggle 1st/3rd person • E to jump out in EVA!", "cyan");
-      setTimeout(() => triggerPing(), 350);
+      UI.toast("Welcome aboard AEGIS-01! [L] Arsenal • [E] Board VANGUARD-01 • [V] 1st/3rd", "amber");
+      setTimeout(() => triggerPing(), 500);
     },
+    onToggleArsenal: (f) => setArsenalMenuOpen(typeof f === "boolean" ? f : !UI.isArsenalMenuOpen()),
+    onSelectRig: selectRig,
+    onSelectWeapon: (idx) => { equipWeaponMesh(idx); Audio.wheelTick(); refreshArsenalMenu(); },
+    onSelectAccent: selectAccent,
+    onRepairAll: repairAndRefill,
     onToggleCam: toggleCameraMode,
     onPing: triggerPing,
     onTogglePingMenu: (f) => setPingMenuOpen(typeof f === "boolean" ? f : !UI.isPingMenuOpen()),

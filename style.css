@@ -936,6 +936,86 @@ kbd {
 .end-stat-box .lbl { font-size: 10px; color: var(--muted); margin-top: 2px; font-family: var(--mono); }
 .end-actions { display: flex; gap: 10px; justify-content: center; }
 
+/* Arsenal / Loadout Menu (L) */
+.arsenal-label {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--amber);
+  margin: 14px 0 7px;
+}
+
+.rig-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.rig-card {
+  appearance: none;
+  cursor: pointer;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  transition: border-color 0.12s, background 0.12s;
+}
+
+.rig-card:hover { background: rgba(77, 225, 255, 0.12); border-color: var(--border-bright); }
+.rig-card.active {
+  background: rgba(255, 190, 77, 0.14);
+  border-color: var(--amber);
+  box-shadow: 0 0 18px rgba(255, 190, 77, 0.22);
+}
+
+.rig-title { font-family: var(--mono); font-size: 12px; font-weight: 800; color: #fff; margin-bottom: 2px; }
+.rig-perk { font-size: 11px; color: var(--muted); }
+
+.arsenal-weapons {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.aw-btn {
+  appearance: none;
+  cursor: pointer;
+  padding: 8px 6px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.aw-btn.active { border-color: var(--cyan); background: rgba(77, 225, 255, 0.18); color: #fff; }
+
+.accent-swatches {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.swatch-btn {
+  appearance: none;
+  cursor: pointer;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.28);
+  transition: transform 0.12s, border-color 0.12s;
+}
+
+.swatch-btn:hover { transform: scale(1.1); }
+.swatch-btn.active { border-color: #ffffff; transform: scale(1.15); box-shadow: 0 0 14px rgba(255,255,255,0.65); }
+
+.hud-tr { min-width: 286px; }
+
 @media (max-width: 900px) {
   .hud-br { width: 290px; }
   .hud-bl { display: none; }

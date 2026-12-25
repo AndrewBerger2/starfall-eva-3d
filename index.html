@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>STARFALL EVA 3D — Over-the-Shoulder Space Combat</title>
-  <link rel="stylesheet" href="style.css?v=3.0" />
+  <link rel="stylesheet" href="style.css?v=4.0" />
 </head>
 <body>
   <div id="game-root">
@@ -16,13 +16,13 @@
     <!-- Title Screen Overlay (live 3D camera orbits behind it!) -->
     <div id="title-overlay" class="overlay">
       <div class="title-card">
-        <div class="eyebrow">SECTOR 07 // v3.0 • REAL 3D MODELS + BLOOM</div>
+        <div class="eyebrow">SECTOR 07 // v4.0 • AEGIS-01 CARRIER &amp; STYLIZED EDITION</div>
         <h1 class="game-title">STARFALL <span>EVA</span> <em>3D</em></h1>
         <p class="subtitle">
-          Pilot <strong>VANGUARD-01</strong> through sunlit flat asteroid mesas. Its weak twin lasers
-          barely dent heavy armor — fly close, press <strong>E</strong> to jump out in 3rd-person EVA,
-          swing across the void with your <strong>jetpack &amp; grappling hook</strong>, and shred armored
-          garrisons with your <strong>6-weapon wheel</strong>.
+          Begin aboard the massive <strong>AEGIS-01 Carrier</strong>. Walk the hangar bay &amp; elevated bridge,
+          pick your rig at the <strong>Arsenal Terminal (L)</strong>, board your <strong>VANGUARD-01</strong> fighter
+          (<strong>E</strong>), launch straight through the force-field bay doors, and fight across sunlit
+          cel-shaded flat asteroids!
         </p>
 
         <div class="key-grid">
@@ -109,6 +109,7 @@
           <span class="stat-val green" id="ping-count-val">1</span>
         </div>
         <div class="hud-mini-actions">
+          <button id="hud-arsenal-btn" class="mini-btn" title="Open Arsenal & Loadout (L)"><kbd>L</kbd> Rig</button>
           <button id="hud-cam-btn" class="mini-btn" title="Toggle 1st/3rd person (V)"><kbd>V</kbd> 3RD</button>
           <button id="hud-ping-btn" class="mini-btn"><kbd>P</kbd> Ping</button>
           <button id="hud-menu-btn" class="mini-btn"><kbd>B</kbd> Add</button>
@@ -228,6 +229,36 @@
       </div>
     </div>
 
+    <!-- L: AEGIS-01 Carrier Arsenal / Loadout Menu -->
+    <div id="arsenal-menu" class="modal-overlay hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <div>
+            <div class="eyebrow">AEGIS-01 CARRIER // ARMORY BAY</div>
+            <h2>ARSENAL &amp; LOADOUT <kbd>L</kbd></h2>
+          </div>
+          <div class="modal-header-actions">
+            <button id="btn-repair-all" class="btn-accent">✚ REPAIR &amp; REFILL</button>
+            <button id="btn-close-arsenal" class="btn-ghost">✕</button>
+          </div>
+        </div>
+
+        <p class="modal-sub">
+          Choose your <strong>Suit Rig</strong>, <strong>Primary Weapon</strong>, and <strong>Accent Color</strong>.
+          Board your parked <strong>VANGUARD-01</strong> right outside on the deck (<kbd>E</kbd>) to launch!
+        </p>
+
+        <div class="arsenal-label">SUIT RIG CLASS</div>
+        <div id="rig-grid" class="rig-grid"></div>
+
+        <div class="arsenal-label">EQUIP PRIMARY WEAPON</div>
+        <div id="arsenal-weapons" class="arsenal-weapons"></div>
+
+        <div class="arsenal-label">SUIT &amp; SHIELD ACCENT</div>
+        <div id="accent-swatches" class="accent-swatches"></div>
+      </div>
+    </div>
+
     <!-- Victory Overlay -->
     <div id="end-overlay" class="overlay hidden">
       <div class="title-card compact">
@@ -252,13 +283,14 @@
   <script src="vendor/RenderPass.js"></script>
   <script src="vendor/UnrealBloomPass.js"></script>
   <script src="vendor/GLTFLoader.js"></script>
-  <script src="src/audio.js?v=3.0"></script>
-  <script src="src/textures.js?v=3.0"></script>
-  <script src="src/weapons.js?v=3.0"></script>
-  <script src="src/models.js?v=3.0"></script>
-  <script src="src/assets.js?v=3.0"></script>
-  <script src="src/world.js?v=3.0"></script>
-  <script src="src/ui.js?v=3.0"></script>
-  <script src="src/game.js?v=3.0"></script>
+  <script src="src/audio.js?v=4.0"></script>
+  <script src="src/textures.js?v=4.0"></script>
+  <script src="src/weapons.js?v=4.0"></script>
+  <script src="src/models.js?v=4.0"></script>
+  <script src="src/carrier.js?v=4.0"></script>
+  <script src="src/assets.js?v=4.0"></script>
+  <script src="src/world.js?v=4.0"></script>
+  <script src="src/ui.js?v=4.0"></script>
+  <script src="src/game.js?v=4.0"></script>
 </body>
 </html>

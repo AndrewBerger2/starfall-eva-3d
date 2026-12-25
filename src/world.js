@@ -146,11 +146,11 @@ window.Starfall3D = window.Starfall3D || {};
     sunCorona.scale.set(780, 780, 1);
     scene.add(sunCorona);
 
-    // 3. Dramatic Cinematic Lighting
-    const hemi = new THREE.HemisphereLight(0x88bfff, 0x1b1a30, 0.72);
+    // 3. Spellbreak-Inspired Warm Sunset vs. Cool Violet-Indigo Lighting!
+    const hemi = new THREE.HemisphereLight(0x70c8ff, 0x3a286e, 0.88);
     scene.add(hemi);
 
-    const sunLight = new THREE.DirectionalLight(0xfff1d6, 1.55);
+    const sunLight = new THREE.DirectionalLight(0xffd7a6, 1.85);
     sunLight.position.set(-280, 260, -240);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.set(2048, 2048);
@@ -164,8 +164,8 @@ window.Starfall3D = window.Starfall3D || {};
     sunLight.shadow.bias = -0.0005;
     scene.add(sunLight);
 
-    // Cool rim backlight for dramatic silhouette edge on astronaut & ship
-    const rim = new THREE.DirectionalLight(0x4cb8ff, 0.52);
+    // Cool aurora rim backlight for crisp Spellbreak silhouettes
+    const rim = new THREE.DirectionalLight(0x6c8cff, 0.72);
     rim.position.set(220, 80, 280);
     scene.add(rim);
 

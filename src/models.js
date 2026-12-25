@@ -488,15 +488,10 @@ window.Starfall3D = window.Starfall3D || {};
     });
     shape.closePath();
 
-    const rTex = Tex.rockTextures(ast.biomeKey, ast.biome.top, ast.biome.dark, ast.biome.accentHex, ast.seed);
-    const topMat = new THREE.MeshStandardMaterial({
-      map: rTex.map, bumpMap: rTex.bumpMap, bumpScale: 0.55,
-      roughnessMap: rTex.roughnessMap, roughness: 0.9, metalness: 0.12
-    });
-    const sideMat = new THREE.MeshStandardMaterial({
-      map: rTex.map, color: ast.biome.sideColor, bumpMap: rTex.bumpMap,
-      bumpScale: 0.95, roughness: 0.95, metalness: 0.08
-    });
+    // Spellbreak-style bold cel-shaded + luminous sky rim-light rock shader!
+    const accentColor = new THREE.Color(ast.biome.accentHex);
+    const topMat = Tex.createToonMaterial(ast.biome.top, accentColor, 0x221d42);
+    const sideMat = Tex.createToonMaterial(ast.biome.sideColor, 0x5f74b8, 0x161230);
 
     const geo = new THREE.ExtrudeGeometry(shape, {
       depth: ast.slabThickness, bevelEnabled: true, bevelThickness: 1.4, bevelSize: 2.2, bevelSegments: 2
@@ -544,7 +539,6 @@ window.Starfall3D = window.Starfall3D || {};
     }
 
     // Glowing rim beacon pylons with additive glow halos
-    const accentColor = new THREE.Color(ast.biome.accentHex);
     const accentMat = new THREE.MeshBasicMaterial({ color: accentColor });
     for (let i = 0; i < ast.poly.length; i += Math.max(2, Math.floor(ast.poly.length / 4))) {
       const pt = ast.poly[i];
