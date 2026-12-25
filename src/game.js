@@ -1,0 +1,1639 @@
+window.Starfall3D = window.Starfall3D || {};
+
+(function () {
+  const Audio = window.Starfall3D.Audio;
+  const Weapons = window.Starfall3D.Weapons;
+  const Models = window.Starfall3D.Models;
+  const World = window.Starfall3D.World;
+  const UI = window.Starfall3D.UI;
+  const Tex = window.Starfall3D.Textures;
+
+  const glCanvas = document.getElementById("gl-canvas");
+  const ovCanvas = document.getElementById("overlay-canvas");
+  const ovCtx = ovCanvas.getContext("2d");
+
+  const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: true, powerPreference: "high-performance" });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x050916, 0.00072);
+
+  const camera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 0.2, 4200);
+  const raycaster = new THREE.Raycaster();
+  const centerNDC = new THREE.Vector2(0, 0);
+
+  let width = window.innerWidth;
+  let height = window.innerHeight;
+  let time = 0;
+  let lastNow = 0;
+  let running = false;
+  let pointerLocked = false;
+  let dragLook = false;
+
+  const keys = {};
+  let mouseLeft = false;
+  let wheelVX = 0, wheelVY = 0;
+  let customPinSeq = 1;
+
+  // Dynamic reusable vectors
+  const vFwd = new THREE.Vector3();
+  const vRight = new THREE.Vector3();
+  const vTmp = new THREE.Vector3();
+  const vTmp2 = new THREE.Vector3();
+  const vCamTarget = new THREE.Vector3();
+  const vLookAt = new THREE.Vector3();
+
+  // Grapple 3D visual tether beam
+  const tetherGeo = new THREE.CylinderGeometry(0.08, 0.08, 1, 8);
+  tetherGeo.translate(0, 0.5, 0);
+  tetherGeo.rotateX(Math.PI / 2);
+  const tetherMesh = new THREE.Mesh(
+    tetherGeo,
+    new THREE.MeshBasicMaterial({ color: 0x4de1ff, transparent: true, opacity: 0.92 })
+  );
+  tetherMesh.visible = false;
+  scene.add(tetherMesh);
+
+  const anchorOrb = new THREE.Mesh(
+    new THREE.SphereGeometry(0.55, 10, 10),
+    new THREE.MeshBasicMaterial({ color: 0xffffff })
+  );
+  anchorOrb.visible = false;
+  scene.add(anchorOrb);
+
+  // Expanding 3D Ping Sonar Sphere
+  const sonarMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(1, 28, 18),
+    new THREE.MeshBasicMaterial({
+      color: 0x4effa3,
+      transparent: true,
+      opacity: 0,
+      wireframe: true,
+      depthWrite: false
+    })
+  );
+  sonarMesh.visible = false;
+  scene.add(sonarMesh);
+
+  // Container for glowing 3D ping beacon pillars
+  const beaconGroup = new THREE.Group();
+  scene.add(beaconGroup);
+  const beaconPool = new Map();
+
+  let state = null;
+  let world = null;
+  let shipModel = null;
+  let astroModel = null;
+
+  function buildGame() {
+    // Clear previous scene entities if restarting
+    if (world) {
+      while (scene.children.length > 0) scene.remove(scene.children[0]);
+      scene.add(tetherMesh, anchorOrb, sonarMesh, beaconGroup);
+      beaconPool.forEach((b) => beaconGroup.remove(b.group));
+      beaconPool.clear();
+    }
+
+    world = World.buildWorld(scene);
+    shipModel = Models.createShip();
+    shipModel.group.position.set(0, 8, 22);
+    scene.add(shipModel.group);
+
+    astroModel = Models.createAstronaut();
+    astroModel.group.visible = false;
+    scene.add(astroModel.group);
+
+    const ammo = {};
+    Weapons.EVA_WEAPONS.forEach((w) => (ammo[w.id] = w.maxAmmo));
+
+    state = {
+      world,
+      mode: "ship", // "ship" | "eva"
+      yaw: 0.25,
+      pitch: -0.06,
+      shipRoll: 0,
+      shake: 0,
+      hitstop: 0,
+      salvage: 0,
+      kills: 0,
+      bossDefeated: false,
+      victoryShown: false,
+      weaponIdx: 0,
+      ammo,
+      fireCd: 0,
+      wheelOpen: false,
+      wheelSelected: 0,
+      pingTimer: 0,
+      sonarLife: 0,
+      alwaysShowPips: false,
+      pingList: [
+        {
+          id: "starter_ship",
+          refType: "ship",
+          name: "VANGUARD-01",
+          short: "SHIP",
+          category: "Starter Ship",
+          icon: "▲",
+          color: "#4de1ff",
+          locked: true
+        }
+      ],
+      resolvedPings: [],
+      ship: {
+        x: 0, y: 8, z: 22,
+        vx: 0, vy: 0, vz: 0,
+        r: 5.2,
+        hp: 150, maxHp: 150,
+        shield: 100, maxShield: 100,
+        shieldDelay: 0, shieldHit: 0,
+        boost: 100,
+        thrusting: false, boosting: false
+      },
+      player: {
+        x: 0, y: 8, z: 22,
+        vx: 0, vy: 0, vz: 0,
+        r: 1.4,
+        hp: 120, maxHp: 120,
+        shield: 80, maxShield: 80,
+        shieldDelay: 0, shieldHit: 0,
+        fuel: 100,
+        jetting: false,
+        groundedOn: null,
+        runPhase: 0,
+        stepTimer: 0,
+        recoilAmt: 0
+      },
+      grapple: { active: false, x: 0, y: 0, z: 0, targetType: null, targetRef: null },
+      grappleCandidate: null,
+      nearAsteroid: null,
+      projectiles: [],
+      beams: [],
+      particles: [],
+      pickups: [],
+      floatTexts: [],
+      prompt: null,
+      clearedCount: 0,
+      totalSectors: world.asteroids.filter((a) => a.sectorObjective).length,
+      aimTargetAtMenuOpen: null
+    };
+
+    equipWeaponMesh(0);
+    resolvePings();
+  }
+
+  function equipWeaponMesh(idx) {
+    state.weaponIdx = idx;
+    const activeId = Weapons.EVA_WEAPONS[idx].id;
+    Object.entries(astroModel.weaponMeshes).forEach(([id, obj]) => {
+      obj.mesh.visible = id === activeId;
+    });
+  }
+
+  function resize() {
+    width = window.innerWidth;
+    height = window.innerHeight;
+    renderer.setSize(width, height, false);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    ovCanvas.width = Math.floor(width * dpr);
+    ovCanvas.height = Math.floor(height * dpr);
+    ovCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function requestLock() {
+    if (UI.isPingMenuOpen() || !running) return;
+    if (glCanvas.requestPointerLock) {
+      try { glCanvas.requestPointerLock(); } catch (_) {}
+    }
+  }
+
+  function releaseLock() {
+    if (document.pointerLockElement && document.exitPointerLock) {
+      try { document.exitPointerLock(); } catch (_) {}
+    }
+  }
+
+  function getActiveEntity() {
+    return state.mode === "ship" ? state.ship : state.player;
+  }
+
+  function isObjVisible(obj) {
+    let cur = obj;
+    while (cur) {
+      if (cur.visible === false) return false;
+      cur = cur.parent;
+    }
+    return true;
+  }
+
+  // Exact center-crosshair 3D aim point (eliminates over-the-shoulder parallax error!)
+  function getAimWorldPoint(maxDist = 260) {
+    raycaster.setFromCamera(centerNDC, camera);
+    const hits = raycaster.intersectObjects(world.pickables, false).filter((h) => isObjVisible(h.object));
+    if (hits.length > 0 && hits[0].distance <= maxDist) {
+      return { point: hits[0].point.clone(), hit: hits[0] };
+    }
+    const p = new THREE.Vector3();
+    raycaster.ray.at(maxDist, p);
+    return { point: p, hit: null };
+  }
+
+  function addFloatText(x, y, z, text, color = "#ffffff") {
+    state.floatTexts.push({ x, y, z, vy: 5.5, text, color, life: 0.85 });
+  }
+
+  function spawnBurst(x, y, z, count, colorHex, speed = 16, size = 0.7, life = 0.45) {
+    const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 1 });
+    const geo = new THREE.SphereGeometry(size, 6, 6);
+    for (let i = 0; i < count; i++) {
+      const m = new THREE.Mesh(geo, mat.clone());
+      m.position.set(x, y, z);
+      const a = Math.random() * Math.PI * 2;
+      const el = (Math.random() - 0.35) * Math.PI;
+      const spd = speed * (0.35 + Math.random() * 0.85);
+      scene.add(m);
+      state.particles.push({
+        mesh: m,
+        vx: Math.cos(a) * Math.cos(el) * spd,
+        vy: Math.sin(el) * spd,
+        vz: Math.sin(a) * Math.cos(el) * spd,
+        life: life * (0.6 + Math.random() * 0.55),
+        maxLife: life
+      });
+    }
+  }
+
+  function spawnShockwave(x, y, z, maxR, colorHex, life = 0.38) {
+    const m = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 18, 12),
+      new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.55, wireframe: true })
+    );
+    m.position.set(x, y, z);
+    scene.add(m);
+    state.particles.push({ mesh: m, ring: true, maxR, life, maxLife: life });
+  }
+
+  function spawnBeam(p1, p2, colorHex, radius = 0.18, life = 0.22) {
+    const dir = vTmp.subVectors(p2, p1);
+    const len = dir.length();
+    if (len < 0.05) return;
+    const geo = new THREE.CylinderGeometry(radius, radius, len, 8);
+    geo.translate(0, len / 2, 0);
+    geo.rotateX(Math.PI / 2);
+    const mesh = new THREE.Mesh(
+      geo,
+      new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.95 })
+    );
+    mesh.position.copy(p1);
+    mesh.lookAt(p2);
+    scene.add(mesh);
+    state.beams.push({ mesh, life, maxLife: life });
+  }
+
+  // ---- Ping & Bookmark System (P / B) ----
+  function resolvePings() {
+    const resolved = [];
+    const kept = [];
+    for (const item of state.pingList) {
+      if (item.refType === "ship") {
+        resolved.push({ ...item, x: state.ship.x, y: state.ship.y, z: state.ship.z, yOff: 5.5, isShip: true });
+        kept.push(item);
+      } else if (item.refType === "asteroid") {
+        const a = world.asteroids.find((x) => x.id === item.refId);
+        if (a) { resolved.push({ ...item, x: a.x, y: a.topY, z: a.z, yOff: 14 }); kept.push(item); }
+      } else if (item.refType === "derelict") {
+        const d = world.derelicts.find((x) => x.id === item.refId);
+        if (d && !d.looted) { resolved.push({ ...item, x: d.x, y: d.y, z: d.z, yOff: 6 }); kept.push(item); }
+      } else if (item.refType === "enemy") {
+        const e = world.enemies.find((x) => x.id === item.refId);
+        if (e && e.alive) { resolved.push({ ...item, x: e.x, y: e.y, z: e.z, yOff: e.r + 6 }); kept.push(item); }
+      } else if (item.refType === "prop") {
+        const p = world.props.find((x) => x.id === item.refId);
+        if (p && p.hp > 0) { resolved.push({ ...item, x: p.x, y: p.y, z: p.z, yOff: 5 }); kept.push(item); }
+      } else if (item.refType === "custom") {
+        resolved.push({ ...item, yOff: 4 });
+        kept.push(item);
+      }
+    }
+    state.pingList = kept;
+    state.resolvedPings = resolved;
+    syncPingBeacons3D();
+  }
+
+  function syncPingBeacons3D() {
+    const activeIds = new Set(state.resolvedPings.map((p) => p.id));
+    for (const [id, b] of beaconPool.entries()) {
+      if (!activeIds.has(id)) {
+        beaconGroup.remove(b.group);
+        beaconPool.delete(id);
+      }
+    }
+    const show = state.pingTimer > 0 || state.alwaysShowPips;
+    for (const p of state.resolvedPings) {
+      let b = beaconPool.get(p.id);
+      if (!b) {
+        const g = new THREE.Group();
+        const col = new THREE.Color(p.color);
+        const pillar = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.45, 0.9, 140, 10, 1, true),
+          new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false })
+        );
+        pillar.position.y = 70;
+        const halo = new THREE.Mesh(
+          new THREE.TorusGeometry(6.5, 0.35, 8, 28),
+          new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.78 })
+        );
+        halo.rotation.x = Math.PI / 2;
+        g.add(pillar, halo);
+        beaconGroup.add(g);
+        b = { group: g, pillar, halo };
+        beaconPool.set(p.id, b);
+      }
+      b.group.position.set(p.x, p.y, p.z);
+      const isBoarded = state.mode === "ship" && p.isShip;
+      b.group.visible = show && !isBoarded;
+      const op = state.pingTimer > 0 ? Math.min(1, state.pingTimer / 1.4) : 0.25;
+      b.pillar.material.opacity = 0.26 * op;
+      b.halo.material.opacity = 0.78 * op;
+    }
+  }
+
+  function triggerPing() {
+    resolvePings();
+    const o = getActiveEntity();
+    state.pingTimer = 8.5;
+    state.sonarLife = 1.2;
+    sonarMesh.position.set(o.x, o.y + 1.5, o.z);
+    sonarMesh.scale.setScalar(2);
+    sonarMesh.visible = true;
+    Audio.ping(state.resolvedPings.length);
+    UI.toast(`Pinged ${state.resolvedPings.length} tracked target${state.resolvedPings.length === 1 ? "" : "s"}`, "green");
+  }
+
+  function getTrackableCatalog() {
+    const o = getActiveEntity();
+    const dist = (x, y, z) => Math.round(Math.hypot(x - o.x, y - o.y, z - o.z));
+    const isTrk = (id) => state.pingList.some((p) => p.id === id);
+    const all = [
+      {
+        id: "starter_ship", refType: "ship", name: "VANGUARD-01", short: "SHIP",
+        category: "Starter Ship", icon: "▲", color: "#4de1ff", locked: true, tracked: true,
+        x: state.ship.x, y: state.ship.y, z: state.ship.z,
+        dist: dist(state.ship.x, state.ship.y, state.ship.z),
+        extra: state.mode === "ship" ? "Piloting now" : "Parked in space"
+      }
+    ];
+    const boss = world.enemies.find((e) => e.type === "boss" && e.alive);
+    if (boss) {
+      all.push({
+        id: boss.id, refType: "enemy", refId: boss.id, name: "WARDEN-IX", short: "BOSS",
+        category: "Boss", icon: "☠", color: "#ff5d73", tracked: isTrk(boss.id),
+        x: boss.x, y: boss.y, z: boss.z, dist: dist(boss.x, boss.y, boss.z), extra: "Obsidian Citadel"
+      });
+    }
+    world.asteroids.forEach((a) => {
+      all.push({
+        id: a.id, refType: "asteroid", refId: a.id, name: a.name,
+        short: a.name.split(" ")[0].toUpperCase(),
+        category: a.safe ? "Repair Dock" : a.isBoss ? "Boss Mesa" : "Flat Asteroid",
+        icon: a.safe ? "✚" : a.isBoss ? "◆" : "⬡",
+        color: a.safe ? "#4effa3" : a.isBoss ? "#ff5d73" : a.biome.accentHex,
+        tracked: isTrk(a.id), x: a.x, y: a.topY, z: a.z, dist: dist(a.x, a.topY, a.z),
+        extra: a.cleared && !a.safe ? "Cleared" : a.desc
+      });
+    });
+    world.derelicts.forEach((d) => {
+      if (d.looted) return;
+      all.push({
+        id: d.id, refType: "derelict", refId: d.id, name: d.name, short: "LOOT",
+        category: "Salvage Pod", icon: "◈", color: "#ffbe4d", tracked: isTrk(d.id),
+        x: d.x, y: d.y, z: d.z, dist: dist(d.x, d.y, d.z), extra: `+${d.reward} salvage`
+      });
+    });
+    state.pingList.forEach((p) => {
+      if (p.refType === "custom") {
+        all.push({ ...p, tracked: true, dist: dist(p.x, p.y, p.z), extra: "Custom 3D pin" });
+      } else if (p.refType === "prop") {
+        const pr = world.props.find((x) => x.id === p.refId);
+        if (pr && pr.hp > 0) all.push({ ...p, tracked: true, x: pr.x, y: pr.y, z: pr.z, dist: dist(pr.x, pr.y, pr.z) });
+      }
+    });
+    all.sort((a, b) => (a.locked ? -1 : b.locked ? 1 : a.dist - b.dist));
+    return all;
+  }
+
+  function findAimTrackTarget() {
+    const { hit } = getAimWorldPoint(360);
+    if (!hit || !hit.object.userData.pickKind) return null;
+    const { pickKind, refId } = hit.object.userData;
+    const o = getActiveEntity();
+    const isTrk = (id) => state.pingList.some((p) => p.id === id);
+    const d = (x, y, z) => Math.round(Math.hypot(x - o.x, y - o.y, z - o.z));
+
+    if (pickKind === "asteroid") {
+      const a = world.asteroids.find((x) => x.id === refId);
+      if (a) return { id: a.id, refType: "asteroid", refId: a.id, name: a.name, short: a.name.split(" ")[0].toUpperCase(), category: a.safe ? "Repair Dock" : "Flat Asteroid", icon: a.safe ? "✚" : "⬡", color: a.biome.accentHex, tracked: isTrk(a.id), dist: d(a.x, a.topY, a.z) };
+    } else if (pickKind === "enemy") {
+      const e = world.enemies.find((x) => x.id === refId && x.alive);
+      if (e) return { id: e.id, refType: "enemy", refId: e.id, name: e.name, short: e.type.toUpperCase(), category: "Hostile", icon: "☠", color: "#ff5d73", tracked: isTrk(e.id), dist: d(e.x, e.y, e.z) };
+    } else if (pickKind === "derelict") {
+      const dr = world.derelicts.find((x) => x.id === refId && !x.looted);
+      if (dr) return { id: dr.id, refType: "derelict", refId: dr.id, name: dr.name, short: "LOOT", category: "Salvage Pod", icon: "◈", color: "#ffbe4d", tracked: isTrk(dr.id), dist: d(dr.x, dr.y, dr.z) };
+    } else if (pickKind === "prop") {
+      const pr = world.props.find((x) => x.id === refId && x.hp > 0);
+      if (pr) return { id: pr.id, refType: "prop", refId: pr.id, name: pr.name, short: pr.kind.toUpperCase(), category: pr.kind === "ore" ? "Crystal Vein" : "Crate", icon: "◇", color: "#ffd559", tracked: isTrk(pr.id), dist: d(pr.x, pr.y, pr.z) };
+    }
+    return null;
+  }
+
+  function toggleTrackItem(item, add) {
+    if (item.locked) return;
+    if (add) {
+      if (!state.pingList.some((p) => p.id === item.id)) {
+        state.pingList.push({
+          id: item.id, refType: item.refType, refId: item.refId, name: item.name,
+          short: item.short, category: item.category, icon: item.icon, color: item.color,
+          x: item.x, y: item.y, z: item.z
+        });
+        Audio.bookmark(true);
+        UI.toast(`Added "${item.name}" to Ping list`, "green");
+      }
+    } else {
+      state.pingList = state.pingList.filter((p) => p.id !== item.id);
+      Audio.bookmark(false);
+      UI.toast(`Removed "${item.name}"`, "amber");
+    }
+    resolvePings();
+    refreshPingMenu();
+  }
+
+  function dropCustomPin(customName) {
+    const o = getActiveEntity();
+    const id = "custom_" + customPinSeq++;
+    const name = customName || `Pin #${customPinSeq - 1}`;
+    state.pingList.push({
+      id, refType: "custom", name, short: name.slice(0, 7).toUpperCase(),
+      category: "Custom Pin", icon: "◉", color: "#c494ff", x: o.x, y: o.y, z: o.z
+    });
+    Audio.bookmark(true);
+    UI.toast(`Pinned "${name}" — press P anytime!`, "amber");
+    resolvePings();
+    refreshPingMenu();
+  }
+
+  function refreshPingMenu() {
+    if (!UI.isPingMenuOpen()) return;
+    const all = getTrackableCatalog();
+    const aim = state.aimTargetAtMenuOpen
+      ? { ...state.aimTargetAtMenuOpen, tracked: state.pingList.some((p) => p.id === state.aimTargetAtMenuOpen.id) }
+      : null;
+    UI.renderPingMenu({ tracked: all.filter((i) => i.tracked), all, alwaysPips: state.alwaysShowPips, aimTarget: aim });
+  }
+
+  function setPingMenuOpen(open) {
+    if (open) {
+      if (state.wheelOpen) closeWeaponWheel(false);
+      mouseLeft = false;
+      state.aimTargetAtMenuOpen = findAimTrackTarget();
+      releaseLock();
+      UI.showPingMenu(true);
+      refreshPingMenu();
+    } else {
+      state.aimTargetAtMenuOpen = null;
+      UI.showPingMenu(false);
+    }
+  }
+
+  // ---- Weapon Wheel (works inside Pointer Lock!) ----
+  function openWeaponWheel() {
+    if (UI.isPingMenuOpen()) return;
+    state.wheelOpen = true;
+    state.wheelSelected = state.weaponIdx;
+    wheelVX = 0;
+    wheelVY = -90;
+    UI.showWeaponWheel(true);
+    UI.renderWeaponWheel(state.wheelSelected, state.ammo, state.mode === "ship", wheelVX, wheelVY);
+  }
+
+  function closeWeaponWheel(equip = true) {
+    if (!state.wheelOpen) return;
+    state.wheelOpen = false;
+    UI.showWeaponWheel(false);
+    if (equip) {
+      equipWeaponMesh(state.wheelSelected);
+      UI.toast(`Equipped ${Weapons.EVA_WEAPONS[state.weaponIdx].name}`, "cyan");
+    }
+  }
+
+  // ---- Ship Enter / Exit ----
+  function toggleShip() {
+    if (state.mode === "ship") {
+      const s = state.ship;
+      const rightX = Math.cos(state.yaw);
+      const rightZ = -Math.sin(state.yaw);
+      state.player.x = s.x + rightX * 8.2;
+      state.player.y = s.y + 1.2;
+      state.player.z = s.z + rightZ * 8.2;
+      state.player.vx = rightX * 14;
+      state.player.vy = 2;
+      state.player.vz = rightZ * 14;
+      state.player.fuel = 100;
+      state.player.shield = state.player.maxShield;
+      s.vx *= 0.2; s.vy *= 0.2; s.vz *= 0.2;
+      s.thrusting = false; s.boosting = false;
+      state.mode = "eva";
+      astroModel.group.visible = true;
+      state.grapple.active = false;
+      Audio.airlock(true);
+      spawnBurst(state.player.x, state.player.y + 1.5, state.player.z, 12, 0xcceeff, 12, 0.45, 0.35);
+      UI.toast("EVA Deployed • [P] to ping ship • [Q] Weapon Wheel", "amber");
+    } else {
+      const d = Math.hypot(state.player.x - state.ship.x, state.player.y - state.ship.y, state.player.z - state.ship.z);
+      if (d <= 18) {
+        state.mode = "ship";
+        astroModel.group.visible = false;
+        releaseGrapple();
+        state.ship.boost = Math.max(state.ship.boost, 45);
+        Audio.airlock(false);
+        UI.toast("Boarded VANGUARD-01", "cyan");
+      }
+    }
+    syncPingBeacons3D();
+  }
+
+  // ---- 3D Grappling Hook ----
+  function findGrappleCandidate() {
+    if (state.mode !== "eva") return null;
+    const p = state.player;
+    const maxR = 115;
+    raycaster.setFromCamera(centerNDC, camera);
+    const ray = raycaster.ray;
+    let best = null;
+    let bestScore = Infinity;
+
+    const consider = (x, y, z, type, ref, label, snapDist = 11) => {
+      const dist = Math.hypot(x - p.x, y - p.y, z - p.z);
+      if (dist < 6 || dist > maxR) return;
+      vTmp.set(x, y, z);
+      const perp = ray.distanceToPoint(vTmp);
+      const fwd = vTmp.clone().sub(ray.origin).dot(ray.direction);
+      if (fwd < 0) return;
+      if (perp < snapDist && perp < bestScore) {
+        bestScore = perp;
+        best = { x, y, z, type, ref, label };
+      }
+    };
+
+    world.buoys.forEach((b) => consider(b.x, b.y, b.z, "buoy", b, "BUOY", 12));
+    consider(state.ship.x, state.ship.y, state.ship.z, "ship", state.ship, "VANGUARD-01", 11);
+    world.enemies.forEach((e) => { if (e.alive) consider(e.x, e.y + 2, e.z, "enemy", e, e.name.toUpperCase(), 9); });
+
+    // Also allow grappling straight to any flat asteroid or boulder under crosshair!
+    const hits = raycaster.intersectObjects(world.pickables, false).filter((h) => isObjVisible(h.object));
+    if (hits.length > 0 && hits[0].distance <= maxR && hits[0].distance > 6) {
+      const pt = hits[0].point;
+      if (!best || hits[0].distance < 70) {
+        best = { x: pt.x, y: pt.y, z: pt.z, type: "point", ref: null, label: "SURFACE" };
+      }
+    }
+    return best;
+  }
+
+  function fireGrapple() {
+    if (state.mode !== "eva" || state.wheelOpen || UI.isPingMenuOpen()) return;
+    const cand = findGrappleCandidate();
+    if (!cand) {
+      UI.toast("Aim at an asteroid, buoy, ship, or enemy to grapple", "amber");
+      return;
+    }
+    state.grapple = { active: true, x: cand.x, y: cand.y, z: cand.z, targetType: cand.type, targetRef: cand.ref };
+    Audio.grappleFire();
+    Audio.grappleLatch();
+    spawnBurst(cand.x, cand.y, cand.z, 8, 0x4de1ff, 14, 0.35, 0.25);
+  }
+
+  function releaseGrapple() {
+    if (state.grapple.active) {
+      state.grapple.active = false;
+      tetherMesh.visible = false;
+      anchorOrb.visible = false;
+      Audio.grappleRelease();
+    }
+  }
+
+  // ---- Combat ----
+  function fireWeapon() {
+    const aim = getAimWorldPoint(260).point;
+
+    if (state.mode === "ship") {
+      const w = Weapons.SHIP_LASER;
+      if (state.fireCd > 0) return;
+      state.fireCd = w.fireRate;
+      Audio.shipLaser();
+      [shipModel.muzzleLeft, shipModel.muzzleRight].forEach((mz) => {
+        const start = new THREE.Vector3();
+        mz.getWorldPosition(start);
+        const dir = aim.clone().sub(start).normalize();
+        dir.x += (Math.random() - 0.5) * w.spread;
+        dir.y += (Math.random() - 0.5) * w.spread;
+        dir.z += (Math.random() - 0.5) * w.spread;
+        dir.normalize();
+        spawnProjectile("laser", start, dir.multiplyScalar(w.speed), 0x6ad8ff, w.damage, w.armorMult, true, 1.35, 0.28);
+      });
+      return;
+    }
+
+    const w = Weapons.EVA_WEAPONS[state.weaponIdx];
+    if (state.fireCd > 0 || state.ammo[w.id] < w.ammoCost) return;
+    state.fireCd = w.fireRate;
+    state.ammo[w.id] -= w.ammoCost;
+    state.player.recoilAmt = Math.min(1, state.player.recoilAmt + 0.7);
+    state.shake = Math.max(state.shake, w.recoil * 10);
+    UI.pulseRecoil();
+
+    const wObj = astroModel.weaponMeshes[w.id];
+    const start = new THREE.Vector3();
+    wObj.muzzle.getWorldPosition(start);
+    const dir = aim.clone().sub(start).normalize();
+
+    if (w.id === "pulse") {
+      Audio.pulse();
+      dir.x += (Math.random() - 0.5) * w.spread;
+      dir.y += (Math.random() - 0.5) * w.spread;
+      dir.z += (Math.random() - 0.5) * w.spread;
+      dir.normalize();
+      spawnProjectile("bullet", start, dir.multiplyScalar(w.speed), w.projColor, w.damage, w.armorMult, false, 1.2, 0.24);
+    } else if (w.id === "shotgun") {
+      Audio.shotgun();
+      for (let i = 0; i < w.pellets; i++) {
+        const d = dir.clone();
+        d.x += (Math.random() - 0.5) * w.spread;
+        d.y += (Math.random() - 0.5) * w.spread;
+        d.z += (Math.random() - 0.5) * w.spread;
+        d.normalize();
+        spawnProjectile("bullet", start, d.multiplyScalar(w.speed), w.projColor, w.damage, w.armorMult, false, w.life, 0.22, w.knockback);
+      }
+      spawnBurst(start.x, start.y, start.z, 8, 0xffd088, 12, 0.24, 0.16);
+    } else if (w.id === "rail") {
+      Audio.rail();
+      const end = start.clone().addScaledVector(dir, w.range);
+      spawnBeam(start, end, w.projColor, 0.34, 0.32);
+      const seg = new THREE.Line3(start, end);
+      const cp = new THREE.Vector3();
+      let hits = 0;
+      world.enemies.forEach((en) => {
+        if (!en.alive) return;
+        const ec = new THREE.Vector3(en.x, en.y + (en.type === "boss" ? 4.5 : 2), en.z);
+        seg.closestPointToPoint(ec, true, cp);
+        if (cp.distanceTo(ec) <= en.r + 2.2) {
+          damageEnemy(en, w.damage, w.armorMult, false, dir.x * 16, dir.z * 16);
+          hits++;
+        }
+      });
+      world.props.forEach((pr) => {
+        if (!pr.destructible || pr.hp <= 0) return;
+        const pc = new THREE.Vector3(pr.x, pr.y, pr.z);
+        seg.closestPointToPoint(pc, true, cp);
+        if (cp.distanceTo(pc) <= pr.r + 1.8) damageProp(pr, w.damage);
+      });
+      if (hits > 0) state.hitstop = 0.035;
+    } else if (w.id === "nova") {
+      Audio.nova();
+      spawnProjectile("nova", start, dir.multiplyScalar(w.speed), w.projColor, w.damage, w.armorMult, false, w.life, 0.65, 0, w.blastRadius);
+    } else if (w.id === "arc") {
+      Audio.arc();
+      fireArc3D(start, dir, w);
+    } else if (w.id === "vortex") {
+      Audio.vortex();
+      spawnProjectile("vortex", start, dir.multiplyScalar(w.speed), w.projColor, w.damage, w.armorMult, false, w.life, 0.95, 0, w.blastRadius, w.pullRadius);
+    }
+  }
+
+  function fireArc3D(start, dir, w) {
+    const end = start.clone().addScaledVector(dir, w.range);
+    const seg = new THREE.Line3(start, end);
+    const cp = new THREE.Vector3();
+    let first = null, bestD = Infinity;
+    world.enemies.forEach((en) => {
+      if (!en.alive) return;
+      const ec = new THREE.Vector3(en.x, en.y + 2.2, en.z);
+      seg.closestPointToPoint(ec, true, cp);
+      if (cp.distanceTo(ec) <= en.r + 6.5) {
+        const d = start.distanceTo(ec);
+        if (d < bestD) { bestD = d; first = en; }
+      }
+    });
+    if (!first) {
+      spawnBeam(start, start.clone().addScaledVector(dir, 55), w.projColor, 0.14, 0.12);
+      return;
+    }
+    const seen = new Set();
+    let cur = first;
+    let prev = start.clone();
+    for (let c = 0; c < w.chains && cur; c++) {
+      seen.add(cur.id);
+      const tgt = new THREE.Vector3(cur.x, cur.y + 2.2, cur.z);
+      spawnBeam(prev, tgt, w.projColor, 0.22 - c * 0.04, 0.14);
+      damageEnemy(cur, w.damage * (c === 0 ? 1 : 0.8), w.armorMult, false, 0, 0);
+      cur.stunTimer = Math.max(cur.stunTimer, cur.type === "boss" ? 0.12 : 0.5);
+      prev = tgt;
+      let nxt = null, nd = w.chainRange;
+      world.enemies.forEach((o) => {
+        if (!o.alive || seen.has(o.id)) return;
+        const d = Math.hypot(o.x - cur.x, o.y - cur.y, o.z - cur.z);
+        if (d < nd) { nd = d; nxt = o; }
+      });
+      cur = nxt;
+    }
+  }
+
+  function spawnProjectile(kind, start, vel, colorHex, damage, armorMult, fromShip, life, radius, knockback = 0, blastRadius = 0, pullRadius = 0, fromPlayer = true) {
+    const geo = kind === "laser" || kind === "bullet"
+      ? new THREE.CylinderGeometry(radius * 0.55, radius * 0.55, 2.8, 6)
+      : new THREE.SphereGeometry(radius, 12, 10);
+    if (kind === "laser" || kind === "bullet") geo.rotateX(Math.PI / 2);
+    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: colorHex }));
+    mesh.position.copy(start);
+    mesh.lookAt(start.clone().add(vel));
+    scene.add(mesh);
+    state.projectiles.push({ kind, mesh, vx: vel.x, vy: vel.y, vz: vel.z, damage, armorMult, fromShip, fromPlayer, life, radius, knockback, blastRadius, pullRadius, colorHex });
+  }
+
+  function explode3D(x, y, z, radius, damage, armorMult, colorHex) {
+    Audio.explosion(radius > 14);
+    state.shake = Math.max(state.shake, radius > 14 ? 0.9 : 0.45);
+    spawnShockwave(x, y, z, radius, colorHex, 0.38);
+    spawnBurst(x, y, z, 22, colorHex, 28, 0.85, 0.55);
+    world.enemies.forEach((en) => {
+      if (!en.alive) return;
+      const d = Math.hypot(en.x - x, en.y + 2 - y, en.z - z);
+      if (d <= radius + en.r) {
+        const fall = 1 - Math.min(0.65, (d / (radius + en.r)) * 0.65);
+        damageEnemy(en, damage * fall, armorMult, false, ((en.x - x) / (d || 1)) * 22, ((en.z - z) / (d || 1)) * 22);
+      }
+    });
+    world.props.forEach((pr) => {
+      if (!pr.destructible || pr.hp <= 0) return;
+      if (Math.hypot(pr.x - x, pr.y - y, pr.z - z) <= radius + pr.r) damageProp(pr, damage);
+    });
+  }
+
+  function damageEnemy(en, rawDmg, armorMult, fromShip, kbx = 0, kbz = 0) {
+    if (!en.alive) return;
+    let eff = rawDmg;
+    let resist = false;
+    if (en.armor > 0) {
+      const rf = 1 - en.armor * (fromShip ? 0.92 : 0.44);
+      eff = Math.max(fromShip && en.armor > 0.5 ? 1 : 2, rawDmg * Math.max(0.18, rf) * armorMult);
+      if (fromShip && en.armor >= 0.35) resist = true;
+    } else {
+      eff = rawDmg * armorMult;
+    }
+    const dmg = Math.round(eff);
+    en.hp -= dmg;
+    if (!en.static && en.type !== "boss") { en.vx += kbx; en.vz += kbz; }
+    UI.triggerHitmarker(resist);
+
+    if (resist) {
+      Audio.ricochet();
+      addFloatText(en.x, en.y + en.r + 3.2, en.z, `${dmg} RESIST`, "#a3b8d4");
+      spawnBurst(en.x, en.y + 2.5, en.z, 4, 0xc8def5, 14, 0.25, 0.2);
+    } else {
+      Audio.hit();
+      addFloatText(en.x, en.y + en.r + 3.2, en.z, `${dmg}`, fromShip ? "#8ce6ff" : "#ffe680");
+      spawnBurst(en.x, en.y + 2.5, en.z, 5, 0xffbe5c, 12, 0.32, 0.22);
+    }
+
+    if (en.hp <= 0) {
+      en.alive = false;
+      en.model.group.visible = false;
+      state.kills++;
+      Audio.explosion(en.type === "boss" || en.type === "heavy");
+      state.shake = Math.max(state.shake, en.type === "boss" ? 1.4 : 0.5);
+      spawnShockwave(en.x, en.y + 2.5, en.z, en.type === "boss" ? 28 : 9, 0xff9257, 0.42);
+      spawnBurst(en.x, en.y + 2.5, en.z, en.type === "boss" ? 42 : 16, 0xffbe4d, 26, 0.72, 0.55);
+      const drops = en.type === "boss" ? 8 : en.type === "heavy" ? 3 : 1;
+      for (let i = 0; i < drops; i++) {
+        spawnPickup(Math.random() < 0.3 ? "heal" : "salvage", Math.round(en.score / drops), en.x + (Math.random() - 0.5) * 4, en.y + 2, en.z + (Math.random() - 0.5) * 4);
+      }
+      if (en.type === "boss") {
+        state.bossDefeated = true;
+        state.salvage += 300;
+        Audio.sectorClear();
+        UI.toast("WARDEN-IX DESTROYED! +300 Salvage", "green");
+        setTimeout(() => {
+          if (!state.victoryShown) {
+            state.victoryShown = true;
+            releaseLock();
+            UI.showEndOverlay("SECTOR SECURED", "OBSIDIAN CITADEL CLEARED", "You conquered the 3D flat asteroid mesas and destroyed Warden-IX!", [
+              { label: "SALVAGE", value: state.salvage },
+              { label: "KILLS", value: state.kills },
+              { label: "OUTPOSTS", value: `${state.clearedCount}/${state.totalSectors}` }
+            ]);
+          }
+        }, 700);
+      }
+      checkAsteroidCleared(en.asteroidId);
+      resolvePings();
+    }
+  }
+
+  function damageProp(pr, dmg) {
+    if (!pr.destructible || pr.hp <= 0) return;
+    pr.hp -= dmg;
+    spawnBurst(pr.x, pr.y, pr.z, 4, 0xffd559, 10, 0.28, 0.2);
+    if (pr.hp <= 0) {
+      pr.mesh.visible = false;
+      Audio.explosion(false);
+      spawnBurst(pr.x, pr.y, pr.z, 14, 0xffd559, 18, 0.5, 0.4);
+      spawnPickup("salvage", pr.kind === "ore" ? 28 : 22, pr.x, pr.y + 1, pr.z);
+      if (pr.kind === "crate") spawnPickup("heal", 28, pr.x + 2, pr.y + 1, pr.z);
+      resolvePings();
+    }
+  }
+
+  function spawnPickup(kind, value, x, y, z) {
+    const col = kind === "heal" ? 0x4effa3 : 0xffbe4d;
+    const m = new THREE.Mesh(
+      new THREE.OctahedronGeometry(1.05, 0),
+      new THREE.MeshBasicMaterial({ color: col })
+    );
+    m.position.set(x, y, z);
+    scene.add(m);
+    state.pickups.push({ kind, value, x, y, z, mesh: m });
+  }
+
+  function checkAsteroidCleared(astId) {
+    const a = world.asteroids.find((x) => x.id === astId);
+    if (!a || a.safe || a.cleared) return;
+    if (!world.enemies.some((e) => e.alive && e.asteroidId === astId)) {
+      a.cleared = true;
+      state.clearedCount = world.asteroids.filter((x) => x.sectorObjective && x.cleared).length;
+      state.salvage += 60;
+      Audio.sectorClear();
+      UI.toast(`${a.name} Cleared! +60 Salvage`, "green");
+    }
+  }
+
+  function damagePlayer(amount) {
+    const ent = getActiveEntity();
+    ent.shieldDelay = 2.6;
+    ent.shieldHit = 1.0;
+    state.shake = Math.max(state.shake, 0.42);
+    Audio.playerHurt();
+    if (ent.shield > 0) {
+      const ab = Math.min(ent.shield, amount);
+      ent.shield -= ab;
+      amount -= ab;
+    }
+    if (amount > 0) {
+      ent.hp -= amount;
+      if (state.mode === "ship" && ent.hp <= 15) {
+        ent.hp = 15; ent.shield = 30;
+        UI.toast("VANGUARD-01 Emergency Hull Shield! Visit Haven Dock.", "amber");
+      } else if (state.mode === "eva" && ent.hp <= 0) {
+        state.player.hp = state.player.maxHp;
+        state.player.shield = state.player.maxShield;
+        state.player.fuel = 100;
+        state.ship.x = -66; state.ship.y = 6; state.ship.z = 30;
+        state.ship.vx = state.ship.vy = state.ship.vz = 0;
+        state.ship.hp = state.ship.maxHp;
+        state.mode = "ship";
+        astroModel.group.visible = false;
+        releaseGrapple();
+        UI.toast("Emergency Recall to Haven Dock! Bookmarks preserved.", "coral");
+      }
+    }
+  }
+
+  // ---- Main Update ----
+  function update(rawDt) {
+    const dt = Math.min(rawDt, 0.05);
+    time += dt;
+
+    // Gentle living world animations
+    world.planetGroup.rotation.y = time * 0.004;
+    world.buoys.forEach((b) => {
+      b.model.ring.rotation.y = time * 1.4 + b.phase;
+      b.model.ring.rotation.x = Math.sin(time * 0.9 + b.phase) * 0.5;
+      b.model.core.rotation.y = -time * 2.2;
+    });
+    world.derelicts.forEach((d) => {
+      if (d.looted) return;
+      d.model.group.rotation.y += dt * 0.4;
+      d.model.ring.rotation.x = time * 0.9;
+    });
+    world.miniRocks.forEach((mr) => {
+      mr.mesh.rotation.y += mr.spin * dt;
+      mr.mesh.rotation.x += mr.spin * 0.6 * dt;
+    });
+
+    if (!running) {
+      // Cinematic Title Screen orbit around VANGUARD-01 + Haven Dock + Ringed Planet!
+      const ang = time * 0.16;
+      camera.position.set(Math.sin(ang) * 34, 17 + Math.sin(time * 0.4) * 3, 22 + Math.cos(ang) * 34);
+      camera.lookAt(0, 9, -8);
+      Audio.setThruster(0);
+      return;
+    }
+
+    if (UI.isPingMenuOpen()) {
+      Audio.setThruster(0);
+      return;
+    }
+
+    if (state.hitstop > 0) { state.hitstop -= dt; return; }
+
+    const sdt = dt * (state.wheelOpen ? 0.18 : 1.0);
+    if (state.fireCd > 0) state.fireCd -= sdt;
+    if (state.pingTimer > 0) {
+      state.pingTimer = Math.max(0, state.pingTimer - dt);
+      syncPingBeacons3D();
+    }
+    if (state.sonarLife > 0) {
+      state.sonarLife -= dt;
+      const prog = 1 - Math.max(0, state.sonarLife / 1.2);
+      sonarMesh.scale.setScalar(2 + prog * 280);
+      sonarMesh.material.opacity = (1 - prog) * 0.42;
+      if (state.sonarLife <= 0) sonarMesh.visible = false;
+    }
+
+    Weapons.EVA_WEAPONS.forEach((w) => {
+      state.ammo[w.id] = Math.min(w.maxAmmo, state.ammo[w.id] + w.rechargePerSec * sdt);
+    });
+
+    if (state.mode === "ship") updateShip(sdt);
+    else updateEVA(sdt);
+
+    updateEnemies(sdt);
+    updateProjectiles(sdt);
+    updatePickups(sdt);
+    updateFX(sdt);
+    updateRepairPad(sdt);
+    updateCamera(dt);
+    updatePrompt();
+    resolvePings();
+    UI.updateHUD(state, dt);
+  }
+
+  function updateShip(dt) {
+    const s = state.ship;
+    vFwd.set(-Math.sin(state.yaw) * Math.cos(state.pitch), Math.sin(state.pitch), -Math.cos(state.yaw) * Math.cos(state.pitch)).normalize();
+    vRight.set(Math.cos(state.yaw), 0, -Math.sin(state.yaw)).normalize();
+
+    let f = 0, r = 0, u = 0;
+    if (keys.KeyW || keys.ArrowUp) f += 1;
+    if (keys.KeyS || keys.ArrowDown) f -= 1;
+    if (keys.KeyD || keys.ArrowRight) r += 1;
+    if (keys.KeyA || keys.ArrowLeft) r -= 1;
+    if (keys.Space) u += 1;
+    if (keys.KeyC || keys.ControlLeft) u -= 1;
+
+    const moving = f !== 0 || r !== 0 || u !== 0;
+    const boost = (keys.ShiftLeft || keys.ShiftRight) && moving && s.boost > 2;
+    s.thrusting = moving;
+    s.boosting = boost;
+    const accel = boost ? 165 : 92;
+
+    s.vx += (vFwd.x * f + vRight.x * r) * accel * dt;
+    s.vy += (vFwd.y * f + u) * accel * dt;
+    s.vz += (vFwd.z * f + vRight.z * r) * accel * dt;
+
+    if (boost) s.boost = Math.max(0, s.boost - 32 * dt);
+    else s.boost = Math.min(100, s.boost + 24 * dt);
+
+    const drag = Math.pow(0.18, dt);
+    s.vx *= drag; s.vy *= drag; s.vz *= drag;
+    s.x = clamp(s.x + s.vx * dt, -460, 460);
+    s.y = clamp(s.y + s.vy * dt, -110, 180);
+    s.z = clamp(s.z + s.vz * dt, -460, 460);
+
+    // Prevent clipping straight through flat asteroid slabs
+    world.asteroids.forEach((a) => {
+      if (World.pointInPolyXZ(s.x, s.z, a.poly)) {
+        const minY = a.topY + 4.5;
+        if (s.y < minY && s.y > a.topY - a.slabThickness) {
+          s.y = minY;
+          if (s.vy < 0) s.vy = 0;
+        }
+      }
+    });
+
+    state.shipRoll += ((-r * 0.34) - state.shipRoll) * Math.min(1, 7 * dt);
+    shipModel.group.position.set(s.x, s.y, s.z);
+    shipModel.group.rotation.order = "YXZ";
+    shipModel.group.rotation.set(state.pitch * 0.85, state.yaw, state.shipRoll);
+
+    const flLen = boost ? 2.1 + Math.random() * 0.8 : moving ? 1.1 + Math.random() * 0.35 : 0.45;
+    shipModel.flames.forEach((fl) => {
+      fl.scale.set(boost ? 1.3 : 1, flLen, boost ? 1.3 : 1);
+      fl.material.color.setHex(boost ? 0xffbe4d : 0x4de1ff);
+    });
+    shipModel.engLight.intensity = boost ? 3.2 : moving ? 2.0 : 1.0;
+
+    if (s.shieldDelay > 0) s.shieldDelay -= dt;
+    else s.shield = Math.min(s.maxShield, s.shield + 18 * dt);
+    if (s.shieldHit > 0) s.shieldHit = Math.max(0, s.shieldHit - 3.5 * dt);
+    shipModel.shieldShell.material.opacity = s.shieldHit * 0.55;
+
+    state.nearAsteroid = world.asteroids.find((a) => Math.hypot(s.x - a.x, s.z - a.z) < a.rx + 28) || null;
+    Audio.setThruster(boost ? 0.9 : moving ? 0.42 : 0);
+
+    if (mouseLeft && !state.wheelOpen) fireWeapon();
+  }
+
+  function updateEVA(dt) {
+    const p = state.player;
+    vFwd.set(-Math.sin(state.yaw), 0, -Math.cos(state.yaw)).normalize();
+    vRight.set(Math.cos(state.yaw), 0, -Math.sin(state.yaw)).normalize();
+
+    let f = 0, r = 0, u = 0;
+    if (keys.KeyW || keys.ArrowUp) f += 1;
+    if (keys.KeyS || keys.ArrowDown) f -= 1;
+    if (keys.KeyD || keys.ArrowRight) r += 1;
+    if (keys.KeyA || keys.ArrowLeft) r -= 1;
+    if (keys.Space) u += 1;
+    if (keys.KeyC || keys.ControlLeft) u -= 1;
+    const movingXZ = f !== 0 || r !== 0;
+
+    // Detect if over a flat asteroid slab
+    const overAst = world.asteroids.find((a) => World.pointInPolyXZ(p.x, p.z, a.poly));
+    const grounded = overAst && Math.abs(p.y - overAst.topY) < 1.35 && p.vy <= 2.5;
+    p.groundedOn = grounded ? overAst : null;
+
+    const jetBoost = (keys.ShiftLeft || keys.ShiftRight) && (movingXZ || u !== 0) && p.fuel > 1;
+    p.jetting = (!grounded && (u > 0 || jetBoost)) || (grounded && u > 0);
+
+    if (grounded) {
+      // Snappy mag-boot walking on flat asteroids!
+      const moveSpd = jetBoost ? 34 : 21;
+      const tx = (vFwd.x * f + vRight.x * r) * moveSpd;
+      const tz = (vFwd.z * f + vRight.z * r) * moveSpd;
+      p.vx += (tx - p.vx) * Math.min(1, 14 * dt);
+      p.vz += (tz - p.vz) * Math.min(1, 14 * dt);
+      p.vy = 0;
+      p.y = overAst.topY;
+      p.fuel = Math.min(100, p.fuel + (jetBoost ? -18 : 42) * dt);
+      if (keys.Space && p.fuel >= 8) {
+        p.vy = 24;
+        p.fuel -= 8;
+        p.groundedOn = null;
+      }
+      if (movingXZ) {
+        p.runPhase += dt * (jetBoost ? 14 : 10);
+        p.stepTimer -= dt;
+        if (p.stepTimer <= 0) {
+          p.stepTimer = jetBoost ? 0.25 : 0.36;
+          Audio.step();
+        }
+      }
+      Audio.setThruster(jetBoost ? 0.55 : 0);
+    } else {
+      // True 3D Zero-G Jetpack flight!
+      const accel = jetBoost ? 86 : 44;
+      const lookFwd = new THREE.Vector3(-Math.sin(state.yaw) * Math.cos(state.pitch), Math.sin(state.pitch), -Math.cos(state.yaw) * Math.cos(state.pitch));
+      p.vx += (lookFwd.x * f + vRight.x * r) * accel * dt;
+      p.vy += (lookFwd.y * f + u) * accel * dt;
+      p.vz += (lookFwd.z * f + vRight.z * r) * accel * dt;
+
+      // Gentle magnet gravity only when hovering close above a flat asteroid
+      if (overAst && p.y > overAst.topY && p.y - overAst.topY < 18 && u <= 0) {
+        p.vy -= 26 * dt;
+      }
+      const drag = Math.pow(0.4, dt);
+      p.vx *= drag; p.vy *= drag; p.vz *= drag;
+
+      if (jetBoost || u > 0) p.fuel = Math.max(0, p.fuel - 24 * dt);
+      else p.fuel = Math.min(100, p.fuel + 16 * dt);
+      Audio.setThruster(p.jetting ? 0.72 : movingXZ ? 0.22 : 0);
+    }
+
+    // Active 3D Grappling Hook physics & tether beam
+    state.grappleCandidate = findGrappleCandidate();
+    if (state.grapple.active) {
+      const g = state.grapple;
+      if (g.targetType === "ship") { g.x = state.ship.x; g.y = state.ship.y; g.z = state.ship.z; }
+      else if (g.targetType === "enemy" && g.targetRef && g.targetRef.alive) {
+        g.x = g.targetRef.x; g.y = g.targetRef.y + 2.2; g.z = g.targetRef.z;
+      } else if (g.targetType === "enemy") { releaseGrapple(); }
+
+      if (state.grapple.active) {
+        const dx = g.x - p.x, dy = g.y - (p.y + 1.8), dz = g.z - p.z;
+        const d = Math.hypot(dx, dy, dz) || 1;
+        if (g.targetType === "enemy" && (g.targetRef.type === "drone" || g.targetRef.type === "trooper")) {
+          // Yank light enemy straight toward your shotgun!
+          g.targetRef.vx -= (dx / d) * 95 * dt;
+          g.targetRef.vy -= (dy / d) * 95 * dt;
+          g.targetRef.vz -= (dz / d) * 95 * dt;
+          if (d < 8) releaseGrapple();
+        } else {
+          // Zip player across 3D space!
+          p.vx += (dx / d) * 140 * dt;
+          p.vy += (dy / d) * 140 * dt;
+          p.vz += (dz / d) * 140 * dt;
+          if (d < 6) releaseGrapple();
+        }
+      }
+    }
+
+    p.x = clamp(p.x + p.vx * dt, -460, 460);
+    p.y = clamp(p.y + p.vy * dt, -110, 180);
+    p.z = clamp(p.z + p.vz * dt, -460, 460);
+
+    // Land smoothly on flat asteroid slabs
+    if (overAst) {
+      if (p.y < overAst.topY && p.y > overAst.topY - 6 && p.vy <= 0) {
+        p.y = overAst.topY;
+        p.vy = 0;
+        p.groundedOn = overAst;
+      }
+    }
+
+    // Collide with cover boulders/crates
+    world.props.forEach((pr) => {
+      if (!pr.solid || (pr.destructible && pr.hp <= 0)) return;
+      if (Math.abs(p.y - (pr.y - 1.4)) > 4) return;
+      const dx = p.x - pr.x, dz = p.z - pr.z;
+      const d = Math.hypot(dx, dz), minD = p.r + pr.r;
+      if (d < minD && d > 0.01) { p.x = pr.x + (dx / d) * minD; p.z = pr.z + (dz / d) * minD; }
+    });
+
+    // Update articulated 3D astronaut animation!
+    p.recoilAmt = Math.max(0, p.recoilAmt - dt * 5.5);
+    astroModel.group.position.set(p.x, p.y, p.z);
+    astroModel.group.rotation.y = state.yaw;
+    astroModel.armR.rotation.x = state.pitch + p.recoilAmt * 0.25;
+    astroModel.head.rotation.x = state.pitch * 0.55;
+    astroModel.weaponMount.position.z = -0.85 + p.recoilAmt * 0.22;
+
+    if (grounded && movingXZ) {
+      const s = Math.sin(p.runPhase) * 0.65;
+      astroModel.legL.rotation.x = s;
+      astroModel.legR.rotation.x = -s;
+      astroModel.armL.rotation.x = -s * 0.45;
+      astroModel.bodyTilt.rotation.x = -0.14;
+    } else if (!grounded) {
+      astroModel.legL.rotation.x = 0.28 + Math.sin(time * 3) * 0.1;
+      astroModel.legR.rotation.x = -0.15 + Math.cos(time * 3) * 0.1;
+      astroModel.bodyTilt.rotation.x = -0.25 * f;
+    } else {
+      astroModel.legL.rotation.x *= 0.8;
+      astroModel.legR.rotation.x *= 0.8;
+      astroModel.bodyTilt.rotation.x *= 0.8;
+    }
+
+    astroModel.jetFlames.forEach((fl) => {
+      fl.visible = p.jetting;
+      if (p.jetting) fl.scale.set(1, 0.9 + Math.random() * 0.7, 1);
+    });
+
+    // Position 3D grapple cable
+    if (state.grapple.active) {
+      const wrist = new THREE.Vector3();
+      astroModel.grappleNode.getWorldPosition(wrist);
+      const end = new THREE.Vector3(state.grapple.x, state.grapple.y, state.grapple.z);
+      const len = wrist.distanceTo(end);
+      tetherMesh.visible = true;
+      tetherMesh.position.copy(wrist);
+      tetherMesh.lookAt(end);
+      tetherMesh.scale.set(1, 1, len);
+      anchorOrb.visible = true;
+      anchorOrb.position.copy(end);
+    } else {
+      tetherMesh.visible = false;
+      anchorOrb.visible = false;
+    }
+
+    if (p.shieldDelay > 0) p.shieldDelay -= dt;
+    else p.shield = Math.min(p.maxShield, p.shield + 16 * dt);
+    if (p.shieldHit > 0) p.shieldHit = Math.max(0, p.shieldHit - 3.5 * dt);
+    astroModel.shieldShell.material.opacity = p.shieldHit * 0.55;
+
+    if (mouseLeft && !state.wheelOpen) fireWeapon();
+  }
+
+  function updateEnemies(dt) {
+    const tgt = getActiveEntity();
+    world.enemies.forEach((en) => {
+      if (!en.alive) return;
+      if (en.type === "boss" && en.model.halo) en.model.halo.rotation.z = time * 1.4;
+      if (en.stunTimer > 0) { en.stunTimer -= dt; return; }
+
+      const dx = tgt.x - en.x, dy = tgt.y + 1.5 - (en.y + 2), dz = tgt.z - en.z;
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist < en.aggro) {
+        const yaw = Math.atan2(-dx, -dz);
+        en.yaw = yaw;
+        en.model.head.rotation.y = en.static ? yaw : 0;
+        if (!en.static) en.model.group.rotation.y = yaw;
+
+        if (!en.static) {
+          const desired = en.type === "drone" ? 38 : en.type === "boss" ? 42 : 30;
+          const dir = dist > desired ? 1 : dist < 16 ? -0.5 : 0;
+          const hLen = Math.hypot(dx, dz) || 1;
+          en.vx += ((dx / hLen) * dir * en.speed - en.vx) * Math.min(1, 3 * dt);
+          en.vz += ((dz / hLen) * dir * en.speed - en.vz) * Math.min(1, 3 * dt);
+          if (en.isSpace) {
+            en.vy += ((dy / (dist || 1)) * dir * en.speed - en.vy) * Math.min(1, 2.5 * dt);
+          }
+        }
+
+        en.fireCd -= dt;
+        if (en.fireCd <= 0) {
+          const start = new THREE.Vector3(en.x, en.y + (en.type === "boss" ? 4.8 : 2.2), en.z);
+          const aimV = new THREE.Vector3(tgt.x - start.x, tgt.y + 1.5 - start.y, tgt.z - start.z).normalize();
+          if (en.type === "drone") {
+            en.fireCd = 1.25;
+            spawnProjectile("bullet", start, aimV.multiplyScalar(78), 0xff6b81, en.damage, 1, false, 2.1, 0.36, 0, 0, 0, false);
+          } else if (en.type === "trooper") {
+            en.fireCd = 1.15;
+            spawnProjectile("bullet", start, aimV.multiplyScalar(82), 0xff8c66, en.damage, 1, false, 2.0, 0.34, 0, 0, 0, false);
+          } else if (en.type === "heavy") {
+            en.fireCd = 1.6;
+            [-0.08, 0, 0.08].forEach((off) => {
+              const d = aimV.clone(); d.x += off; d.normalize();
+              spawnProjectile("bullet", start, d.multiplyScalar(74), 0xffbe4d, en.damage, 1, false, 2.2, 0.45, 0, 0, 0, false);
+            });
+          } else if (en.type === "turret") {
+            en.fireCd = 0.95;
+            spawnProjectile("bullet", start, aimV.multiplyScalar(92), 0xff5d73, en.damage, 1, false, 2.0, 0.4, 0, 0, 0, false);
+          } else if (en.type === "boss") {
+            en.patternCount--;
+            if (en.patternCount <= 0) {
+              en.patternCount = 3; en.fireCd = 1.2;
+              for (let i = 0; i < 12; i++) {
+                const a = (i / 12) * Math.PI * 2;
+                spawnProjectile("bullet", start, new THREE.Vector3(Math.cos(a) * 58, 0, Math.sin(a) * 58), 0xff4d6d, 14, 1, false, 2.6, 0.65, 0, 0, 0, false);
+              }
+            } else {
+              en.fireCd = 0.78;
+              [-0.14, 0, 0.14].forEach((off) => {
+                const d = aimV.clone(); d.x += off; d.normalize();
+                spawnProjectile("bullet", start, d.multiplyScalar(86), 0xff8fa3, en.damage, 1, false, 2.2, 0.55, 0, 0, 0, false);
+              });
+            }
+          }
+        }
+      }
+
+      if (!en.static) {
+        const nx = en.x + en.vx * dt;
+        const ny = en.y + en.vy * dt;
+        const nz = en.z + en.vz * dt;
+        if (en.isSpace) {
+          en.x = nx; en.y = ny; en.z = nz;
+        } else {
+          const ast = world.asteroids.find((a) => a.id === en.asteroidId);
+          if (!ast || World.pointInPolyXZ(nx, nz, ast.poly)) { en.x = nx; en.z = nz; }
+          else { en.vx *= -0.4; en.vz *= -0.4; }
+        }
+        en.model.group.position.set(en.x, en.y, en.z);
+      }
+    });
+  }
+
+  function updateProjectiles(dt) {
+    const keep = [];
+    for (const pr of state.projectiles) {
+      pr.life -= dt;
+      pr.mesh.position.x += pr.vx * dt;
+      pr.mesh.position.y += pr.vy * dt;
+      pr.mesh.position.z += pr.vz * dt;
+      const pos = pr.mesh.position;
+
+      if (pr.kind === "vortex") {
+        pr.mesh.rotation.y += dt * 9;
+        pr.vx *= Math.pow(0.42, dt); pr.vy *= Math.pow(0.42, dt); pr.vz *= Math.pow(0.42, dt);
+        world.enemies.forEach((en) => {
+          if (!en.alive || en.static) return;
+          const dx = pos.x - en.x, dy = pos.y - (en.y + 2), dz = pos.z - en.z;
+          const d = Math.hypot(dx, dy, dz);
+          if (d < pr.pullRadius && d > 2) {
+            const f = (1 - d / pr.pullRadius) * (en.type === "boss" ? 28 : 96);
+            en.vx += (dx / d) * f * dt; en.vz += (dz / d) * f * dt;
+          }
+        });
+        if (pr.life <= 0) {
+          scene.remove(pr.mesh);
+          explode3D(pos.x, pos.y, pos.z, pr.blastRadius, pr.damage, pr.armorMult, 0x8eb8ff);
+          continue;
+        }
+        keep.push(pr);
+        continue;
+      }
+
+      if (pr.life <= 0) {
+        if (pr.kind === "nova") explode3D(pos.x, pos.y, pos.z, pr.blastRadius, pr.damage, pr.armorMult, 0xff6b81);
+        scene.remove(pr.mesh);
+        continue;
+      }
+
+      let hit = false;
+      if (pr.fromPlayer) {
+        for (const en of world.enemies) {
+          if (!en.alive) continue;
+          if (Math.hypot(pos.x - en.x, pos.y - (en.y + (en.type === "boss" ? 4.5 : 2)), pos.z - en.z) <= en.r + pr.radius + 1.2) {
+            if (pr.kind === "nova") explode3D(pos.x, pos.y, pos.z, pr.blastRadius, pr.damage, pr.armorMult, 0xff6b81);
+            else {
+              const spd = Math.hypot(pr.vx, pr.vz) || 1;
+              damageEnemy(en, pr.damage, pr.armorMult, pr.fromShip, (pr.vx / spd) * pr.knockback, (pr.vz / spd) * pr.knockback);
+            }
+            hit = true; break;
+          }
+        }
+        if (!hit) {
+          for (const prop of world.props) {
+            if (!prop.destructible || prop.hp <= 0) continue;
+            if (Math.hypot(pos.x - prop.x, pos.y - prop.y, pos.z - prop.z) <= prop.r + pr.radius + 0.8) {
+              if (pr.kind === "nova") explode3D(pos.x, pos.y, pos.z, pr.blastRadius, pr.damage, pr.armorMult, 0xff6b81);
+              else damageProp(prop, pr.damage);
+              hit = true; break;
+            }
+          }
+        }
+      } else {
+        const tgt = getActiveEntity();
+        const ty = state.mode === "ship" ? tgt.y : tgt.y + 1.8;
+        if (Math.hypot(pos.x - tgt.x, pos.y - ty, pos.z - tgt.z) <= tgt.r + pr.radius + 0.6) {
+          damagePlayer(pr.damage);
+          hit = true;
+        }
+      }
+      if (hit) { scene.remove(pr.mesh); continue; }
+      keep.push(pr);
+    }
+    state.projectiles = keep;
+  }
+
+  function updatePickups(dt) {
+    const tgt = getActiveEntity();
+    state.pickups = state.pickups.filter((pk) => {
+      pk.mesh.rotation.y += dt * 3;
+      const d = Math.hypot(tgt.x - pk.x, tgt.y + 1.5 - pk.y, tgt.z - pk.z);
+      if (d < 22) {
+        pk.x += ((tgt.x - pk.x) / (d || 1)) * 42 * dt;
+        pk.y += ((tgt.y + 1.5 - pk.y) / (d || 1)) * 42 * dt;
+        pk.z += ((tgt.z - pk.z) / (d || 1)) * 42 * dt;
+        pk.mesh.position.set(pk.x, pk.y, pk.z);
+      }
+      if (d < 5) {
+        scene.remove(pk.mesh);
+        Audio.pickup();
+        if (pk.kind === "heal") { tgt.hp = Math.min(tgt.maxHp, tgt.hp + pk.value); addFloatText(tgt.x, tgt.y + 4, tgt.z, `+${pk.value} HP`, "#4effa3"); }
+        else { state.salvage += pk.value; addFloatText(tgt.x, tgt.y + 4, tgt.z, `+${pk.value} SALVAGE`, "#ffbe4d"); }
+        return false;
+      }
+      return true;
+    });
+
+    world.derelicts.forEach((d) => {
+      if (d.looted) return;
+      if (Math.hypot(tgt.x - d.x, tgt.y - d.y, tgt.z - d.z) < 11) {
+        d.looted = true;
+        d.model.group.visible = false;
+        state.salvage += d.reward;
+        tgt.hp = Math.min(tgt.maxHp, tgt.hp + 25);
+        Audio.sectorClear();
+        spawnBurst(d.x, d.y, d.z, 18, 0xffbe4d, 20, 0.55, 0.45);
+        UI.toast(`Salvaged ${d.name}! +${d.reward}`, "amber");
+        resolvePings();
+      }
+    });
+  }
+
+  function updateRepairPad(dt) {
+    const h = world.asteroids.find((a) => a.hasRepairPad);
+    if (!h) return;
+    const tgt = getActiveEntity();
+    if (Math.hypot(tgt.x - h.padX, tgt.z - h.padZ) < 16 && Math.abs(tgt.y - h.topY) < 16) {
+      state.ship.hp = Math.min(state.ship.maxHp, state.ship.hp + 40 * dt);
+      state.ship.shield = Math.min(state.ship.maxShield, state.ship.shield + 60 * dt);
+      state.player.hp = Math.min(state.player.maxHp, state.player.hp + 40 * dt);
+      state.player.shield = Math.min(state.player.maxShield, state.player.shield + 60 * dt);
+      state.player.fuel = Math.min(100, state.player.fuel + 60 * dt);
+    }
+  }
+
+  function updateFX(dt) {
+    state.beams = state.beams.filter((b) => {
+      b.life -= dt;
+      b.mesh.material.opacity = Math.max(0, b.life / b.maxLife);
+      if (b.life <= 0) { scene.remove(b.mesh); return false; }
+      return true;
+    });
+    state.particles = state.particles.filter((p) => {
+      p.life -= dt;
+      const t = Math.max(0, p.life / p.maxLife);
+      if (p.ring) {
+        p.mesh.scale.setScalar(1 + (p.maxR - 1) * (1 - t));
+        p.mesh.material.opacity = t * 0.5;
+      } else {
+        p.mesh.position.x += p.vx * dt;
+        p.mesh.position.y += p.vy * dt;
+        p.mesh.position.z += p.vz * dt;
+        p.mesh.scale.setScalar(Math.max(0.05, t));
+        p.mesh.material.opacity = t;
+      }
+      if (p.life <= 0) { scene.remove(p.mesh); return false; }
+      return true;
+    });
+    state.floatTexts = state.floatTexts.filter((f) => { f.y += f.vy * dt; f.life -= dt; return f.life > 0; });
+  }
+
+  // ---- True Over-the-Right-Shoulder 3D Camera! ----
+  function updateCamera(dt) {
+    const fwd = new THREE.Vector3(-Math.sin(state.yaw) * Math.cos(state.pitch), Math.sin(state.pitch), -Math.cos(state.yaw) * Math.cos(state.pitch)).normalize();
+    const right = new THREE.Vector3(Math.cos(state.yaw), 0, -Math.sin(state.yaw)).normalize();
+
+    if (state.mode === "ship") {
+      const s = state.ship;
+      vCamTarget.set(s.x, s.y, s.z)
+        .addScaledVector(fwd, -20)
+        .addScaledVector(right, 1.4)
+        .add(vTmp2.set(0, 6.2, 0));
+      vLookAt.set(s.x, s.y, s.z).addScaledVector(fwd, 48);
+      const targetFov = s.boosting ? 76 : 64;
+      camera.fov += (targetFov - camera.fov) * Math.min(1, 6 * dt);
+      camera.updateProjectionMatrix();
+    } else {
+      // Classic crisp over-the-RIGHT-shoulder TPS camera!
+      const p = state.player;
+      vCamTarget.set(p.x, p.y + 3.05, p.z)
+        .addScaledVector(fwd, -6.9)
+        .addScaledVector(right, 1.75);
+      vLookAt.set(p.x, p.y + 2.55, p.z)
+        .addScaledVector(right, 0.95)
+        .addScaledVector(fwd, 38);
+      const targetFov = state.grapple.active ? 75 : p.jetting ? 69 : 63;
+      camera.fov += (targetFov - camera.fov) * Math.min(1, 7 * dt);
+      camera.updateProjectionMatrix();
+    }
+
+    camera.position.lerp(vCamTarget, Math.min(1, 12 * dt));
+    if (state.shake > 0.01) {
+      camera.position.x += (Math.random() - 0.5) * state.shake;
+      camera.position.y += (Math.random() - 0.5) * state.shake;
+      state.shake *= Math.pow(0.02, dt);
+    }
+    camera.lookAt(vLookAt);
+  }
+
+  function updatePrompt() {
+    if (state.mode === "eva") {
+      const d = Math.hypot(state.player.x - state.ship.x, state.player.y - state.ship.y, state.player.z - state.ship.z);
+      if (d <= 18) { state.prompt = `Press <kbd>E</kbd> to board <strong>VANGUARD-01</strong>`; return; }
+    } else if (state.nearAsteroid) {
+      state.prompt = `Press <kbd>E</kbd> to jump out onto <strong>${state.nearAsteroid.name}</strong>`; return;
+    }
+    state.prompt = null;
+  }
+
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+  function loop(now) {
+    const dt = (now - lastNow) / 1000;
+    lastNow = now;
+    if (state) {
+      update(dt);
+      renderer.render(scene, camera);
+      if (running) UI.drawOverlay(ovCtx, width, height, state, camera, time);
+      else ovCtx.clearRect(0, 0, width, height);
+    }
+    requestAnimationFrame(loop);
+  }
+
+  // ---- Input Events ----
+  window.addEventListener("resize", resize);
+  document.addEventListener("pointerlockchange", () => {
+    pointerLocked = document.pointerLockElement === glCanvas;
+    UI.setLockHint(running && !pointerLocked && !UI.isPingMenuOpen());
+  });
+
+  window.addEventListener("mousemove", (e) => {
+    if (!running || UI.isPingMenuOpen()) return;
+    if (state.wheelOpen) {
+      wheelVX = clamp(wheelVX + (e.movementX || 0) * 1.15, -140, 140);
+      wheelVY = clamp(wheelVY + (e.movementY || 0) * 1.15, -140, 140);
+      if (Math.hypot(wheelVX, wheelVY) > 22) {
+        const n = Weapons.EVA_WEAPONS.length;
+        let a = Math.atan2(wheelVY, wheelVX) + Math.PI / 2 + Math.PI / n;
+        a = ((a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+        state.wheelSelected = Math.floor((a / (Math.PI * 2)) * n) % n;
+      }
+      UI.renderWeaponWheel(state.wheelSelected, state.ammo, state.mode === "ship", wheelVX, wheelVY);
+      return;
+    }
+    if (pointerLocked || dragLook) {
+      const sens = 0.0024;
+      state.yaw -= (e.movementX || 0) * sens;
+      state.pitch = clamp(state.pitch - (e.movementY || 0) * sens, -1.15, 1.15);
+    }
+  });
+
+  glCanvas.addEventListener("mousedown", (e) => {
+    if (!running || UI.isPingMenuOpen()) return;
+    Audio.unlock();
+    if (!pointerLocked) { requestLock(); dragLook = true; }
+    if (e.button === 0) mouseLeft = true;
+    if (e.button === 2) fireGrapple();
+    if (e.button === 1) { e.preventDefault(); openWeaponWheel(); }
+  });
+  window.addEventListener("mouseup", (e) => {
+    dragLook = false;
+    if (e.button === 0) mouseLeft = false;
+    if (e.button === 2) releaseGrapple();
+    if (e.button === 1) closeWeaponWheel(true);
+  });
+  window.addEventListener("contextmenu", (e) => e.preventDefault());
+  window.addEventListener("wheel", (e) => {
+    if (!running || UI.isPingMenuOpen() || state.mode !== "eva") return;
+    const n = Weapons.EVA_WEAPONS.length;
+    equipWeaponMesh((state.weaponIdx + (e.deltaY > 0 ? 1 : -1) + n) % n);
+  }, { passive: true });
+
+  window.addEventListener("keydown", (e) => {
+    if (!running) return;
+    if (document.activeElement && document.activeElement.tagName === "INPUT") return;
+    if (e.code === "Tab" || e.code === "Space") e.preventDefault();
+    keys[e.code] = true;
+    if (e.repeat) return;
+
+    if (e.code === "KeyB") { e.preventDefault(); setPingMenuOpen(!UI.isPingMenuOpen()); return; }
+    if (e.code === "Escape") {
+      if (UI.isPingMenuOpen()) setPingMenuOpen(false);
+      else if (state.wheelOpen) closeWeaponWheel(false);
+      return;
+    }
+    if (UI.isPingMenuOpen()) return;
+
+    if (e.code === "KeyP") { e.preventDefault(); triggerPing(); }
+    else if (e.code === "KeyE") toggleShip();
+    else if (e.code === "KeyF") fireGrapple();
+    else if (e.code === "KeyQ" || e.code === "Tab") openWeaponWheel();
+    else if (e.code === "KeyM") {
+      const m = Audio.toggleMute();
+      UI.toast(m ? "Audio muted" : "Audio enabled", "cyan");
+    } else if (e.code.startsWith("Digit")) {
+      const i = parseInt(e.code.replace("Digit", ""), 10) - 1;
+      if (i >= 0 && i < Weapons.EVA_WEAPONS.length) {
+        equipWeaponMesh(i);
+        if (state.wheelOpen) state.wheelSelected = i;
+      }
+    }
+  });
+  window.addEventListener("keyup", (e) => {
+    keys[e.code] = false;
+    if (e.code === "KeyQ" || e.code === "Tab") closeWeaponWheel(true);
+    if (e.code === "KeyF") releaseGrapple();
+  });
+  window.addEventListener("blur", () => {
+    Object.keys(keys).forEach((k) => (keys[k] = false));
+    mouseLeft = false; dragLook = false;
+    releaseGrapple();
+    if (state && state.wheelOpen) closeWeaponWheel(false);
+  });
+
+  // ---- Boot ----
+  UI.init({
+    onStart() {
+      Audio.unlock();
+      running = true;
+      UI.showTitle(false);
+      requestLock();
+      UI.toast("Fly ahead to Cairn Outpost • Press E to jump out in EVA!", "cyan");
+      setTimeout(() => triggerPing(), 350);
+    },
+    onPing: triggerPing,
+    onTogglePingMenu: (f) => setPingMenuOpen(typeof f === "boolean" ? f : !UI.isPingMenuOpen()),
+    onRefreshPingMenu: refreshPingMenu,
+    onToggleTrack: toggleTrackItem,
+    onAddAimTarget() {
+      const t = state.aimTargetAtMenuOpen || findAimTrackTarget();
+      if (t) toggleTrackItem(t, true);
+    },
+    onDropCustomPin: dropCustomPin,
+    onToggleAlwaysPips(v) { state.alwaysShowPips = v; syncPingBeacons3D(); },
+    onClearCustomPins() {
+      state.pingList = state.pingList.filter((p) => p.locked);
+      resolvePings();
+      refreshPingMenu();
+      Audio.bookmark(false);
+      UI.toast("Cleared added pins (starter ship stays tracked)", "amber");
+    },
+    onContinue() { running = true; requestLock(); },
+    onRestart() { buildGame(); running = true; requestLock(); triggerPing(); }
+  });
+
+  resize();
+  buildGame();
+  UI.showTitle(true);
+  lastNow = performance.now();
+  requestAnimationFrame(loop);
+})();
