@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>STARFALL EVA 3D — Over-the-Shoulder Space Combat</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-root">
+    <!-- Three.js 3D WebGL Canvas -->
+    <canvas id="gl-canvas"></canvas>
+    <!-- Crisp 2D HUD Projection Overlay (Ping markers, off-screen arrows, grapple lock, hitmarkers) -->
+    <canvas id="overlay-canvas"></canvas>
+
+    <!-- Title Screen Overlay (live 3D camera orbits behind it!) -->
+    <div id="title-overlay" class="overlay">
+      <div class="title-card">
+        <div class="eyebrow">SECTOR 07 // 3D OVER-THE-SHOULDER EDITION</div>
+        <h1 class="game-title">STARFALL <span>EVA</span> <em>3D</em></h1>
+        <p class="subtitle">
+          Pilot <strong>VANGUARD-01</strong> through sunlit flat asteroid mesas. Its weak twin lasers
+          barely dent heavy armor — fly close, press <strong>E</strong> to jump out in 3rd-person EVA,
+          swing across the void with your <strong>jetpack &amp; grappling hook</strong>, and shred armored
+          garrisons with your <strong>6-weapon wheel</strong>.
+        </p>
+
+        <div class="key-grid">
+          <div class="key-item"><kbd>Mouse</kbd><span>Look / Aim (Pointer Lock)</span></div>
+          <div class="key-item"><kbd>WASD</kbd><span>Move / Fly • <kbd>Space</kbd>/<kbd>C</kbd> Up/Down</span></div>
+          <div class="key-item"><kbd>LMB</kbd><span>Fire Active Weapon</span></div>
+          <div class="key-item"><kbd>RMB</kbd> / <kbd>F</kbd><span>3D Grappling Hook</span></div>
+          <div class="key-item"><kbd>Shift</kbd><span>Jetpack / Ship Boost</span></div>
+          <div class="key-item"><kbd>E</kbd><span>Exit / Board Ship</span></div>
+          <div class="key-item"><kbd>Q</kbd> / <kbd>Tab</kbd><span>Weapon Wheel (Slow-Mo)</span></div>
+          <div class="key-item"><kbd>P</kbd> Ping All • <kbd>B</kbd> Ping Menu</div>
+        </div>
+
+        <button id="btn-start" class="btn-primary">LAUNCH 3D MISSION</button>
+        <div class="title-foot">100% local WebGL / Three.js • Zero install • Press M anytime to mute</div>
+      </div>
+    </div>
+
+    <!-- Click-to-Resume Pointer Lock Banner -->
+    <div id="lock-hint" class="lock-hint hidden">
+      <span>CLICK ANYWHERE TO AIM</span>
+      <small>Press <kbd>B</kbd> for Ping Menu • <kbd>P</kbd> to Ping • <kbd>ESC</kbd> frees cursor</small>
+    </div>
+
+    <!-- In-Game HUD -->
+    <div id="hud" class="hud hidden">
+      <!-- Center Dynamic Crosshair (exact over-the-shoulder aim point!) -->
+      <div id="crosshair" class="crosshair">
+        <div class="ch-dot"></div>
+        <div class="ch-tick top"></div>
+        <div class="ch-tick bottom"></div>
+        <div class="ch-tick left"></div>
+        <div class="ch-tick right"></div>
+        <div id="ch-hit" class="ch-hit hidden"></div>
+        <div id="ch-sub" class="ch-sub hidden"></div>
+      </div>
+
+      <!-- Top-left: Mode + Vitality -->
+      <div class="hud-panel hud-tl">
+        <div class="mode-badge" id="mode-badge">
+          <span class="mode-dot"></span>
+          <span id="mode-label">PILOTING: VANGUARD-01</span>
+        </div>
+
+        <div class="bar-group">
+          <div class="bar-row">
+            <span class="bar-label" id="hp-label">HULL</span>
+            <div class="bar-track"><div class="bar-fill hp" id="hp-fill"></div></div>
+            <span class="bar-val" id="hp-val">150</span>
+          </div>
+          <div class="bar-row">
+            <span class="bar-label">SHLD</span>
+            <div class="bar-track"><div class="bar-fill shield" id="shield-fill"></div></div>
+            <span class="bar-val" id="shield-val">100</span>
+          </div>
+          <div class="bar-row">
+            <span class="bar-label" id="aux-label">BOOST</span>
+            <div class="bar-track"><div class="bar-fill fuel" id="fuel-fill"></div></div>
+            <span class="bar-val" id="fuel-val">100</span>
+          </div>
+        </div>
+
+        <div class="surface-pill" id="surface-pill">OPEN SPACE</div>
+      </div>
+
+      <!-- Top-right: Mission status -->
+      <div class="hud-panel hud-tr">
+        <div class="stat-line">
+          <span class="stat-label">SALVAGE</span>
+          <span class="stat-val amber" id="salvage-val">0</span>
+        </div>
+        <div class="stat-line">
+          <span class="stat-label">OUTPOSTS</span>
+          <span class="stat-val cyan" id="sectors-val">0 / 6</span>
+        </div>
+        <div class="stat-line">
+          <span class="stat-label">PING LIST</span>
+          <span class="stat-val green" id="ping-count-val">1</span>
+        </div>
+        <div class="hud-mini-actions">
+          <button id="hud-ping-btn" class="mini-btn"><kbd>P</kbd> Ping</button>
+          <button id="hud-menu-btn" class="mini-btn"><kbd>B</kbd> Add</button>
+          <button id="hud-mute-btn" class="mini-btn"><kbd>M</kbd> SFX</button>
+        </div>
+      </div>
+
+      <!-- Ping active pill -->
+      <div id="ping-banner" class="ping-banner hidden">
+        <span class="ping-pulse-dot"></span>
+        <span id="ping-banner-text">PING ACTIVE</span>
+      </div>
+
+      <!-- Boss health bar when near Obsidian Citadel -->
+      <div id="boss-bar" class="boss-bar hidden">
+        <div class="boss-name">WARDEN-IX // OBSIDIAN CITADEL</div>
+        <div class="boss-track"><div class="boss-fill" id="boss-fill"></div></div>
+      </div>
+
+      <!-- Center contextual interaction prompt -->
+      <div id="context-prompt" class="context-prompt hidden"></div>
+
+      <!-- Toasts -->
+      <div id="toast-container" class="toast-container"></div>
+
+      <!-- Bottom-left compact mini radar -->
+      <div class="hud-panel hud-bl">
+        <canvas id="radar-canvas" width="146" height="146"></canvas>
+        <div class="radar-coords" id="radar-coords">0, 0, 0</div>
+      </div>
+
+      <!-- Bottom-right: Compact weapon card & key strip -->
+      <div class="hud-panel hud-br">
+        <div class="weapon-active">
+          <div class="weapon-icon" id="weapon-icon">⚡</div>
+          <div class="weapon-info">
+            <div class="weapon-name" id="weapon-name">TWIN PULSE LASERS</div>
+            <div class="weapon-desc" id="weapon-desc">Weak ship cannons</div>
+          </div>
+          <div class="weapon-ammo" id="weapon-ammo">∞</div>
+        </div>
+        <div class="hotbar" id="hotbar"></div>
+        <div class="key-strip">
+          <span><kbd>E</kbd> <em id="hint-ship">Exit</em></span>
+          <span><kbd>RMB</kbd>/<kbd>F</kbd> Grapple</span>
+          <span><kbd>Q</kbd> Wheel</span>
+          <span><kbd>P</kbd> Ping</span>
+          <span><kbd>B</kbd> Menu</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Radial Weapon Wheel (hold Q or Tab — works even in Pointer Lock!) -->
+    <div id="weapon-wheel" class="wheel-overlay hidden">
+      <div class="wheel-backdrop"></div>
+      <div class="wheel-container">
+        <svg id="wheel-svg" viewBox="-220 -220 440 440" width="440" height="440"></svg>
+        <div class="wheel-pointer" id="wheel-pointer"></div>
+        <div class="wheel-center">
+          <div class="wc-name" id="wc-name">Pulse Carbine</div>
+          <div class="wc-tag" id="wc-tag">RELEASE Q TO EQUIP</div>
+          <div class="wc-stat" id="wc-stat"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- B: Ping / Bookmark Menu -->
+    <div id="ping-menu" class="modal-overlay hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <div>
+            <div class="eyebrow">3D TACTICAL TRANSPONDER</div>
+            <h2>PING MENU <kbd>B</kbd></h2>
+          </div>
+          <div class="modal-header-actions">
+            <button id="btn-ping-now" class="btn-accent"><kbd>P</kbd> PING ALL NOW</button>
+            <button id="btn-close-ping-menu" class="btn-ghost">✕</button>
+          </div>
+        </div>
+
+        <p class="modal-sub">
+          Everything enabled below lights up with <strong>3D beacon beams</strong>, distance markers &amp;
+          edge arrows whenever you press <kbd>P</kbd>. Your starter ship <strong>VANGUARD-01</strong> is always tracked.
+        </p>
+
+        <div class="ping-quick-add">
+          <button id="btn-add-aim" class="quick-btn">
+            <span class="qb-title">⊕ Track Target Under Crosshair</span>
+            <span class="qb-sub" id="aim-target-label">Aim at an asteroid, pod, or boss</span>
+          </button>
+          <button id="btn-drop-pin" class="quick-btn amber">
+            <span class="qb-title">◈ Drop Custom 3D Pin Here</span>
+            <span class="qb-sub">Bookmark your exact 3D coordinates</span>
+          </button>
+        </div>
+
+        <div class="custom-pin-row">
+          <input id="custom-pin-name" type="text" maxlength="26" placeholder="Optional pin label (e.g. Ore Mesa Rim)" />
+          <button id="btn-add-named-pin" class="btn-small">Add</button>
+        </div>
+
+        <div class="menu-tabs">
+          <button class="tab-btn active" data-tab="tracked">Tracked (<span id="tab-tracked-count">1</span>)</button>
+          <button class="tab-btn" data-tab="all">All World Objects (<span id="tab-all-count">0</span>)</button>
+        </div>
+
+        <div id="ping-list" class="ping-list"></div>
+
+        <div class="modal-footer">
+          <label class="toggle-opt">
+            <input type="checkbox" id="opt-always-pips" />
+            <span>Keep subtle pips visible between pings</span>
+          </label>
+          <button id="btn-clear-custom" class="btn-link">Clear added pins</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Victory Overlay -->
+    <div id="end-overlay" class="overlay hidden">
+      <div class="title-card compact">
+        <div class="eyebrow" id="end-eyebrow">MISSION COMPLETE</div>
+        <h2 class="game-title small" id="end-title">SECTOR SECURED</h2>
+        <p class="subtitle" id="end-subtitle"></p>
+        <div class="end-stats" id="end-stats"></div>
+        <div class="end-actions">
+          <button id="btn-end-continue" class="btn-primary">KEEP EXPLORING</button>
+          <button id="btn-end-restart" class="btn-ghost-lg">NEW SECTOR</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Local Three.js (100% offline, works on file://) -->
+  <script src="vendor/three.min.js"></script>
+  <script src="src/audio.js"></script>
+  <script src="src/textures.js"></script>
+  <script src="src/weapons.js"></script>
+  <script src="src/models.js"></script>
+  <script src="src/world.js"></script>
+  <script src="src/ui.js"></script>
+  <script src="src/game.js"></script>
+</body>
+</html>
